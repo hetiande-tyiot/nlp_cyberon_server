@@ -1702,6 +1702,22 @@ def chinese_numerals_to_digits(text: Optional[str]) -> str:
     return re.sub(r"[零〇一二兩三四五六七八九十百千]+", convert, text or "")
 
 
+# 消防人員用無線電念數字的說法（軍語）：洞＝0、么＝1、拐＝7、勾＝9；「兩」＝2 上面已經認得
+_MILITARY_DIGITS = str.maketrans("洞么拐勾", "零一七九")
+
+
+def unit_code_to_digits(code: Optional[str]) -> str:
+    """把帶隊官代號、車輛代號尾巴的號碼換成阿拉伯數字，並拿掉最後的「號」，方便對名單。
+    只換尾巴的號碼，前面的單位名不動（「二重」「五股」「三重」本身就有數字的字）。
+    例：「汐止九么」→「汐止91」、「大觀六號」→「大觀6」、「二重拐六」→「二重76」。
+    尾巴不是號碼的（「大觀FF」）照原樣回傳。"""
+    code = re.sub(r"\s+", "", code or "")
+    m = re.fullmatch(r"(.*?)([洞么拐勾零〇一二兩三四五六七八九十百千\d]+)號?", code)
+    if not m:
+        return code
+    return m.group(1) + chinese_numerals_to_digits(m.group(2).translate(_MILITARY_DIGITS))
+
+
 # 高速公路、快速道路（11/06 地址規則）：程式只判斷是不是高速公路、缺哪一項，其他交給 addrCheck
 # 11/19 實測 addrCheck 認得北一高、一高、國三、北宜高、五楊高架、汐五高架、台64（沒講「線」）這些說法，
 # 這裡也要認得，不然 LLM 沒判成高速公路時，會被當成門牌去問。

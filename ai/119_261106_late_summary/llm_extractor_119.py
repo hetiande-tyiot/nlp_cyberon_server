@@ -1432,6 +1432,75 @@ class LLMExtractor119:
             "new_address": new_addr,
         }
 
+    # ── 回報流程：對上既有案件 ────────────────────────────────────────────────
+
+    def extract_report_lookup(self, caller_text: str) -> Dict[str, str]:
+        """
+        從報案人的話挑出案件查詢 API 要的條件（見 report_case_119.lookup_report_case）。
+        API 不會自己拆整句話，條件要分別放對欄位；沒講到的欄位不放。
+        """
+        # 代號是帶隊官還是車輛由程式對名單決定（見 report_case_119.lookup_report_case），
+        # 這裡只要把報案人講的代號原樣挑出來，號碼也由程式轉，不讓 LLM 改字。
+        schema = {
+            "caseNo":  "string|null",
+            "code":    "string|null",
+            "address": "string|null",
+        }
+        rules = (
+            "- caseNo：案號，12 位數字。中文數字、念法要轉成阿拉伯數字"
+            "（洞＝0、么＝1、兩＝2、拐＝7、勾＝9），"
+            "只留數字（例：「案號是兩六一一一零四八零四二四」→「261110480424」）。\n"
+            "- code：帶隊官代號或車輛代號，單位名加號碼。照報案人講的字寫，不要改字、不要轉數字"
+            "（例：「我是永利11號」→「永利11號」、「清水11到場」→「清水11」、"
+            "「汐止九么」→「汐止九么」）。\n"
+            "- address：事發地址，報案人有講案類時接在地址後面"
+            "（例：「板橋區南雅南路的車禍」→「板橋區南雅南路車禍」）。\n"
+            "  • 只講案類、沒講地址 → null。\n"
+            "- 沒講到的欄位一律 null，不可猜。"
+        )
+        out = self.extract_slots(
+            caller_text, schema, rules,
+            question="請說出地址、案號、「車輛代號」、「帶隊官代號」或案類來確認案件。",
+        )
+        query: Dict[str, str] = {}
+        for key in schema:
+            value = _clean_str(out.get(key))
+            if value:
+                query[key] = value
+        return query
+
+    def extract_report_choice(
+        self, question: str, caller_text: str
+    ) -> Optional[int]:
+        """
+        回報流程查到剛好兩件時，判斷報案人選了問句裡的第幾件。
+        回 1、2；聽不出來回 None。
+        """
+        schema = {"choice": "1|2|null"}
+        rules = (
+            "- choice：問題列出兩件案件，判斷報案人選的是第幾件。\n"
+            "  • 講「第一個／前面那個」或講到第一件的時間、地址、案類 → 1\n"
+            "  • 講「第二個／後面那個」或講到第二件的時間、地址、案類 → 2\n"
+            "  • 兩件都不是、聽不出來 → null"
+        )
+        out = self.extract_slots(caller_text, schema, rules, question=question)
+        choice = str(out.get("choice") or "").strip()
+        return int(choice) if choice in ("1", "2") else None
+
+    def extract_report_finished(self, question: str, caller_text: str) -> bool:
+        """
+        回報流程中，判斷報案人這句話是不是表示要回報的事已經講完。
+        判斷為講完時，流程會再問報案人一次確認，所以這裡寧可多判 true。
+        """
+        schema = {"finished": "true|false|null"}
+        rules = (
+            "- finished：報案人是否表示要回報的事已經講完。\n"
+            "  • 「沒有了」「就這樣」「以上」「問題已經解決了，謝謝」「大概是這樣」→ true\n"
+            "  • 還在描述現場狀況、只回「好」「嗯」、講到一半 → false"
+        )
+        out = self.extract_slots(caller_text, schema, rules, question=question)
+        return _coerce_bool(out.get("finished")) is True
+
     # ── 患者資訊單輪抽取 ──────────────────────────────────────────────────────
 
     def extract_patient_info(

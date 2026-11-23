@@ -49,6 +49,7 @@ import sys
 import threading
 import traceback
 from abc import ABC, abstractmethod
+from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 from address_mapper_119 import get_location_mapper
@@ -149,7 +150,7 @@ from sop_utils_119 import (
 )
 from hard_subcategory_rules_119 import match_hard_subcategory, match_named_heritage
 from incoming_caller_119 import classify_incoming_line, fetch_incoming_caller
-from report_case_119 import fetch_report_case
+from report_case_119 import find_listed_unit_code, lookup_report_case
 from subcategory_keywords_119 import match_rescue_subcategory
 
 
@@ -1782,6 +1783,12 @@ class SopEngine119:
         qa_question = self._get_last_assistant_question() if question is None else question
         # 受困人數只在回答那一題時允許改寫，抽取當下先記住這輪的問題。
         self._pending_extract_question = qa_question
+        # 回報不照報案人的話抽地址、報案人住址（11/23 使用者決定）：
+        # 地址抽取是給一般報案用的，回報的講法會被抽錯——「我要回報南雅南路…」抽成「要回報南雅南路」、
+        # 「我是溪崑9號」的 9號 蓋掉門牌、「我是大觀6號」變成報案人住址（11/23 當天 22 通回報有 5 通抽錯）。
+        # 地址格改在對上案件時填案件的地址（見 _apply_matched_report_case），對不上就空著。
+        # 查案件用的地址是另外從原話挑的（見 _lookup_report_case），不受影響。
+        is_report = self.case.main_category == "回報"
 
         # 1) LLM 全欄位抽取（主路徑，每輪必做）
         if self._llm is not None:
@@ -1809,6 +1816,9 @@ class SopEngine119:
                     "caller_text": caller_text,
                     "extracted": extracted,
                 })
+                if is_report:
+                    extracted.pop("address", None)
+                    extracted.pop("caller_address", None)
                 with self._case_lock:
                     self._apply_extracted_fields(extracted)
             except Exception as e:
@@ -1853,7 +1863,10 @@ class SopEngine119:
                             if getattr(self.case, slot) is None:
                                 setattr(self.case, slot, val)
 
-        # 4) 專項地址抽取（規則 + LLM）
+        # 4) 專項地址抽取（規則 + LLM）；回報不抽
+        if is_report:
+            self._pending_extract_question = None
+            return
         self._try_extract_address(caller_text)
         if self._awaiting_streetlight_number and "路燈" in caller_text:
             # 這句只提到路燈、還沒講編號：這句不是門牌，把地址欄位放回這句之前的樣子，
@@ -2113,6 +2126,12 @@ class SopEngine119:
             with self._case_lock:
                 self.case.main_category = "回報"
                 self.case.main_conf = 1.0
+                # 回報不照報案人的話抽地址（原因見 _extract_all_fields_from_reply），
+                # 第一句話、來電號碼預填已經寫進去的地址也清掉，等對上案件再填案件地址
+                for name in self._INCOMING_ADDRESS_FIELDS:
+                    setattr(self.case, name, False if name == "address_suspect_error" else None)
+                self.case.caller_address = None
+            self._incoming_address_pending = False
             # 首輪輸入發生在分類確立前；案類尚未對上，只補抽通用欄位。
             self._extract_all_fields_from_reply(first_input, question=first_q)
             self._emit_classification(
@@ -2233,47 +2252,167 @@ class SopEngine119:
             )
 
     def _apply_matched_report_case(self, matched: Dict[str, Any]) -> None:
-        """寫入對上的案件，並把後續抽取收斂到該案類的槽位。"""
-        category = str(matched.get("case_category") or "").strip() or None
-        parent = parent_main_for_subcategory(category)
+        """
+        寫入對上的案件，並把後續抽取收斂到該案類的槽位。
+        matched 是案件查詢 API 回的一件案件；案類像「火警-查看案件」，用「-」後面的次案類對槽位。
+        """
+        category = str(matched.get("caseType") or "").strip() or None
+        sub_category = category.split("-")[-1] if category else None
+        parent = parent_main_for_subcategory(sub_category)
         with self._case_lock:
-            self.case.report_case_time = matched.get("time") or None
+            self.case.report_case_time = str(matched.get("caseDT") or "")[11:16] or None
             self.case.report_case_address = matched.get("address") or None
             self.case.report_case_category = category
+            # 回報的地址格填對上的案件地址（11/23 使用者決定）
+            self.case.address = matched.get("address") or None
+        self._fill_components_from_address(overwrite=True)
+        self._refresh_location_type()
         self._report_parent_category = parent
         self._report_allowed_fields = (
-            frozenset(sop_slots_for(category)) if parent else None
+            frozenset(sop_slots_for(sub_category)) if parent else None
         )
         for question, text in self._iter_caller_qa_pairs():
             self._extract_all_fields_from_reply(text, question=question)
         self._update_case_summary()
         self._notify_case_update()
 
+    @staticmethod
+    def _describe_report_case(case: Dict[str, Any]) -> str:
+        """
+        念給報案人聽的「時間、地址的案類」。
+        - 時間：語音念不出「11:54」，改寫成「11月23號11點54分」（11/23 使用者決定）
+        - 案類：「-」念成「的」（11/19 使用者決定）
+        """
+        time_text = ""
+        try:
+            dt = datetime.fromisoformat(str(case.get("caseDT") or ""))
+            time_text = f"{dt.month}月{dt.day}號{dt.hour}點{dt.minute}分"
+        except ValueError:
+            pass
+        category = str(case.get("caseType") or "").replace("-", "的")
+        return f"{time_text}、{case.get('address') or ''}的{category}"
+
+    def _lookup_report_case(self, caller_text: str) -> Dict[str, Any]:
+        """
+        讓 LLM 從報案人的話挑出查詢條件，再打案件查詢 API。
+        挑不出條件、LLM 出錯或 API 連不上，都當成查不到（11/19 使用者同意）。
+        """
+        try:
+            query = self._llm.extract_report_lookup(caller_text)
+        except Exception as exc:
+            self._debug_print("extract_report_lookup_error", exc)
+            query = {}
+        # 名單上有的代號由程式直接從原話找，找到就以它為準；
+        # LLM 把它當成地址的那段也拿掉（原因見 find_listed_unit_code）
+        listed_code = find_listed_unit_code(caller_text)
+        if listed_code:
+            query["code"] = listed_code
+            address = (query.get("address") or "").replace(listed_code, "")
+            if address:
+                query["address"] = address
+            else:
+                query.pop("address", None)
+        self._debug_print("report_lookup_query", query)
+        result = lookup_report_case(query) if query else None
+        self._debug_print("report_lookup_result", result)
+        return result or {"reason": "not_found"}
+
+    def _pick_report_case(self, result: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        依查詢結果請報案人確認是哪一件，回傳確認的那件；確認不了就轉真人。
+        - 找到 1 件：問「請問是…案件嗎?」，報案人沒說「是」就轉真人
+        - 剛好 2 件：問「請問你說的是…案件，還是…案件?」，聽不出選哪件就轉真人
+        - 3 件以上、查不到：轉真人
+        ⚠️ 暫定：1 件說「不是」、3 件以上轉真人是使用者 11/19 定的暫時做法，之後流程會改。
+        """
+        self._set_stage("回報_confirm")
+        reason = result.get("reason")
+        if reason == "found" and result.get("case"):
+            case = result["case"]
+            question = f"請問是{self._describe_report_case(case)}案件嗎?"
+            answer = self._ask_and_extract(question)
+            if parse_yes_no_for_question(question, answer) is True:
+                return case
+            self._transfer_to_human("回報：報案人沒有確認查到的案件")
+        candidates = result.get("candidates") or []
+        if reason == "ambiguous" and len(candidates) == 2:
+            question = (
+                f"請問你說的是{self._describe_report_case(candidates[0])}案件，"
+                f"還是{self._describe_report_case(candidates[1])}案件?"
+            )
+            answer = self._ask_and_extract(question)
+            try:
+                choice = self._llm.extract_report_choice(question, answer)
+            except Exception as exc:
+                self._debug_print("extract_report_choice_error", exc)
+                choice = None
+            if choice:
+                return candidates[choice - 1]
+            self._transfer_to_human("回報：聽不出報案人選哪一件")
+        self._transfer_to_human(f"回報：查詢結果 {reason}、候選 {len(candidates)} 件")
+
+    @staticmethod
+    def _says_report_done(text: str) -> bool:
+        """報案人有講「回報完畢」，而且前面不是「還沒、尚未、還未、沒有」這種否定。"""
+        return bool(re.search(
+            r"(?<!還沒)(?<!尚未)(?<!還未)(?<!沒有)(?<!沒)(?<!未)回報完畢",
+            re.sub(r"\s+", "", text or ""),
+        ))
+
+    def _report_finished(self, question: str, answer: str) -> bool:
+        """
+        回報時判斷報案人是不是說完了（11/23 使用者決定）：
+        - 講了「回報完畢」：直接算說完，不再確認
+        - 沒講，但 LLM 判斷像是說完了：問「請問是否已回報完畢？」，回答「是」才算說完；
+          不是或聽不出來就繼續問，這句的回答也記進回報內容（報案人可能接著補充）
+        只認「回報完畢」四個字，是為了避免把客套話當成說完、提早結束。
+        """
+        if self._says_report_done(answer):
+            return True
+        try:
+            maybe_finished = self._llm.extract_report_finished(question, answer)
+        except Exception as exc:
+            self._debug_print("extract_report_finished_error", exc)
+            return False
+        if not maybe_finished:
+            return False
+        confirm_question = "請問是否已回報完畢？"
+        reply = self._ask_and_extract(confirm_question)
+        confirmed = parse_yes_no_for_question(confirm_question, reply)
+        # 回「是」算說完；直接回「回報完畢」也算（11/23 使用者決定）
+        if confirmed is True or (confirmed is None and self._says_report_done(reply)):
+            return True
+        self._append_report_content(reply)
+        return False
+
     def _run_回報(self) -> None:
         self._set_stage("回報_identify")
-        identify_answer = self._ask_and_extract(
+        caller_text = self._ask_and_extract(
             "請說出地址、案號、「車輛代號」、「帶隊官代號」或案類來確認案件。"
         )
-        self._apply_matched_report_case(fetch_report_case(identify_answer))
-
-        matched_time = self.case.report_case_time or ""
-        matched_address = self.case.report_case_address or ""
-        matched_category = self.case.report_case_category or ""
-        self._set_stage("回報_confirm")
-        self._ask_and_extract(
-            f"請問是{matched_time}、{matched_address}的{matched_category}案件嗎?"
-        )
+        result = self._lookup_report_case(caller_text)
+        if result.get("reason") == "not_found":
+            # 查不到再請報案人補充一次，前後兩次講的話合起來再查（11/19 使用者決定）
+            more_text = self._ask_and_extract(
+                "未查詢到您提供資料所對應的案件，請您提供更多資訊"
+            )
+            caller_text = f"{caller_text}\n{more_text}"
+            result = self._lookup_report_case(caller_text)
+        self._apply_matched_report_case(self._pick_report_case(result))
 
         self._set_stage("回報_content")
-        content_answer = self._ask_and_extract(
-            "請說出要回報的內容(例如在哪邊燙傷?為何被燙傷？)"
-        )
-        self._append_report_content(content_answer)
+        question = "請說出要回報的內容(例如在哪邊燙傷?為何被燙傷？)"
+        answer = self._ask_and_extract(question)
+        self._append_report_content(answer)
 
+        # 「請您接著說」最多問 5 次；每次報案人回答後先看是不是說完了，說完了就不再問
         self._set_stage("回報_continue")
         for _ in range(5):
-            more_answer = self._ask_and_extract("請您接著說")
-            self._append_report_content(more_answer)
+            if self._report_finished(question, answer):
+                break
+            question = "請您接著說"
+            answer = self._ask_and_extract(question)
+            self._append_report_content(answer)
 
         with self._case_lock:
             self.case.result = "report_back_recorded"
