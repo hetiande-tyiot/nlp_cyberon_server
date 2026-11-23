@@ -150,7 +150,7 @@ from sop_utils_119 import (
 )
 from hard_subcategory_rules_119 import match_hard_subcategory, match_named_heritage
 from incoming_caller_119 import classify_incoming_line, fetch_incoming_caller
-from report_case_119 import find_listed_unit_code, lookup_report_case
+from report_case_119 import find_listed_unit_code, lookup_report_case, unit_code_as_listed
 from subcategory_keywords_119 import match_rescue_subcategory
 
 
@@ -1789,6 +1789,14 @@ class SopEngine119:
         # 地址格改在對上案件時填案件的地址（見 _apply_matched_report_case），對不上就空著。
         # 查案件用的地址是另外從原話挑的（見 _lookup_report_case），不受影響。
         is_report = self.case.main_category == "回報"
+        if is_report:
+            # 回報電話每句話（含開場那句）都找名單上的代號，記進「回報單位代號」，以最後講的為準。
+            # 之後只講地址的那句就能帶著代號一起查（11/23 實測 ea22c672：開場講「我這邊是大觀6號」，
+            # 下一句只講地址，查到 3 件就轉專人；帶上代號只會剩 1 件）
+            spoken_code = find_listed_unit_code(caller_text)
+            if spoken_code:
+                with self._case_lock:
+                    self.case.report_unit_code = unit_code_as_listed(spoken_code)
 
         # 1) LLM 全欄位抽取（主路徑，每輪必做）
         if self._llm is not None:
@@ -1817,8 +1825,10 @@ class SopEngine119:
                     "extracted": extracted,
                 })
                 if is_report:
-                    extracted.pop("address", None)
-                    extracted.pop("caller_address", None)
+                    # 地址、區、路、號、地點型態等全部不收（只擋「地址」不夠：
+                    # 11/23 實測 ea22c672，「大觀6號」的大觀被當路名、下一句的 15號 被當門牌，拼成「板橋區大觀15號」）
+                    for name in (*self._INCOMING_ADDRESS_FIELDS, "caller_address"):
+                        extracted.pop(name, None)
                 with self._case_lock:
                     self._apply_extracted_fields(extracted)
             except Exception as e:
@@ -2312,6 +2322,9 @@ class SopEngine119:
                 query["address"] = address
             else:
                 query.pop("address", None)
+        elif not query.get("code") and self.case.report_unit_code:
+            # 這句沒講代號：用前面記下來的「回報單位代號」一起查
+            query["code"] = self.case.report_unit_code
         self._debug_print("report_lookup_query", query)
         result = lookup_report_case(query) if query else None
         self._debug_print("report_lookup_result", result)

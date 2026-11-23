@@ -168,6 +168,7 @@ LABELS: Dict[str, str] = {
     "report_case_address": "對上案件地址",
     "report_case_category": "對上案件案類",
     "report_content": "回報內容",
+    "report_unit_code": "回報單位代號",
     # 火警派遣卡（FireDispatchCard 編碼）
     "fire_tab": "派遣卡分頁（A/B1/B2/C）",
     "fire_incident_type": "火警類型（0建築/1非建築）",

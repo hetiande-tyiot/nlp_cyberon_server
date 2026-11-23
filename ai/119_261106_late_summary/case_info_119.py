@@ -298,6 +298,7 @@ class CaseInfo119:
     report_case_address: Optional[str] = None  # 對上案件的地址
     report_case_category: Optional[str] = None  # 對上案件的案類
     report_content: Optional[str] = None  # 回報內容與後續接話，依序以換行接起
+    report_unit_code: Optional[str] = None  # 回報單位代號：報案人講的帶隊官或車輛代號（名單上的寫法，如「大觀6號」「南雅73」）
 
     # ── 元資訊 ──────────────────────────────────────────────────────────────
     transcript:   List[Dict[str, str]] = field(default_factory=list)

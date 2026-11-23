@@ -1058,6 +1058,7 @@ def main():
                     ("對上地址", case.get("report_case_address")),
                     ("案類", case.get("report_case_category")),
                     ("回報內容", case.get("report_content")),
+                    ("回報單位代號", case.get("report_unit_code")),
                 ]
                 rows_html = ""
                 for label, val in report_fields:

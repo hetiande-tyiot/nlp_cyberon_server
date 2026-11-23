@@ -142,6 +142,13 @@ def find_listed_unit_code(caller_text: str) -> Optional[str]:
     return found
 
 
+def unit_code_as_listed(spoken_code: str) -> str:
+    """把報案人講的代號換成名單上的寫法（「大觀六號」→「大觀6號」、「南雅七三」→「南雅73」）。"""
+    code = unit_code_to_digits(spoken_code)
+    people, _ = _load_unit_codes()
+    return people.get(code, code)
+
+
 def _merge_lookup_results(results: List[Optional[Dict[str, Any]]]) -> Optional[Dict[str, Any]]:
     """
     把帶隊官、車輛各查一次的兩個結果合成一個，格式跟 API 的回應一樣。
