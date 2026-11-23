@@ -2290,13 +2290,14 @@ class SopEngine119:
     def _describe_report_case(case: Dict[str, Any]) -> str:
         """
         念給報案人聽的「時間、地址的案類」。
-        - 時間：語音念不出「11:54」，改寫成「11月23號11點54分」（11/23 使用者決定）
+        - 時間：語音念不出「11:54」，改寫成「11月23號11點54分」；整點念「14點整」，不念「0分」（11/23 使用者決定）
         - 案類：「-」念成「的」（11/19 使用者決定）
         """
         time_text = ""
         try:
             dt = datetime.fromisoformat(str(case.get("caseDT") or ""))
-            time_text = f"{dt.month}月{dt.day}號{dt.hour}點{dt.minute}分"
+            minute_text = f"{dt.minute}分" if dt.minute else "整"
+            time_text = f"{dt.month}月{dt.day}號{dt.hour}點{minute_text}"
         except ValueError:
             pass
         category = str(case.get("caseType") or "").replace("-", "的")
