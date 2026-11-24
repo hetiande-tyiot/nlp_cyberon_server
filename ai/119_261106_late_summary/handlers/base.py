@@ -215,8 +215,9 @@ class SubCategoryHandler:
                 engine._debug_print("break_in_llm_error", e)
         from emergency_tab_map_119 import DOOR
 
+        # 燒炭講到要破門維持轉真人（使用者 11/24 只把上吊等 5 種改成不轉真人）
         return engine._escalate_main_to_emergency(
-            DOOR, reason=f"{engine.case.sub_category or '救護'}需破門",
+            DOOR, reason=f"{engine.case.sub_category or '救護'}需破門", transfer=True,
         )
 
     # ── 意識異常情境：主動探問服藥/中毒（C）────────────────────────────────────

@@ -40,7 +40,7 @@ class CheHuoHandler(SubCategoryHandler):
         self._ask_ems_questions(engine, CHE_HUO_QUESTIONS)
 
     def _check_escalation(self, engine: "SopEngine119") -> None:
-        """xlsx 備註：有人受困 → 改判緊急救援-車禍救助並轉真人。報案人哪一句講到都算。"""
+        """xlsx 備註：有人受困 → 改判緊急救援-車禍救助，改問車禍救助的題目（使用者 11/24 決定不轉真人）。報案人哪一句講到都算。"""
         if engine.case.crash_trapped == CRASH_TRAPPED_YES:
             engine._escalate_main_to_emergency(CRASH, reason="車禍有人受困", line=None)
 

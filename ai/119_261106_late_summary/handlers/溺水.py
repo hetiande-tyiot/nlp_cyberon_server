@@ -30,6 +30,6 @@ class NiShuiHandler(EmsTableHandler):
         super().__init__("溺水")
 
     def _check_escalation(self, engine: "SopEngine119") -> None:
-        """還在水裡、看不到人 → 改判緊急救援-溺水並轉真人。報案人哪一句講到都算。"""
+        """還在水裡、看不到人 → 改判緊急救援-溺水，改問溺水的題目（使用者 11/24 決定不轉真人）。報案人哪一句講到都算。"""
         if engine.case.drowning_status in DROWNING_NOT_RESCUED:
             engine._escalate_main_to_emergency(DROWN, reason=f"溺水{engine.case.drowning_status}", line=None)

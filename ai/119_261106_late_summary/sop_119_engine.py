@@ -5666,12 +5666,19 @@ class SopEngine119:
         sub: str,
         reason: str,
         line: Optional[str] = "這需要破門，我已為您加派消防車前往。",
+        *,
+        transfer: bool = False,
     ) -> bool:
         """
         救護 xlsx 備註要改判緊急救援時（車禍有人受困、墜落還沒跳下或卡住、上吊、溺水、需破門），
-        改判成緊急救援的 sub 次案類（各救護次案類對到哪一個，使用者 11/06 決定），並轉真人
-        （救護問到的關鍵要素留著、重抽，見 _switch_to_emergency_and_transfer）。
-        line 只有破門講（廠商原句），講完才講轉接句；其他改判傳 None：
+        改判成緊急救援的 sub 次案類（各救護次案類對到哪一個，使用者 11/06 決定）。
+        - 預設不轉真人，改問緊急救援 sub 的題目表（使用者 11/24 決定）：跟其他換主案類一樣，
+          救護才有的欄位清掉、用緊急救援的欄位把整通對話重抽，再從緊急救援的流程重新開始；
+          地址不重問，派車句講過不重講。sub 是「其他」時，緊急救援流程本身會轉真人。
+        - transfer=True 維持轉真人（燒炭講到要破門）：救護問到的關鍵要素留著給受理員看，
+          見 _switch_to_emergency_and_transfer。
+        - 已經轉給真人（系統只在旁邊聽）時，不能再重新開始問題目，也走轉真人那段：只改案類、重抽，不講話。
+        line 只有破門講（廠商原句）；其他改判傳 None：
         轉緊急救援的銜接語還沒設計，使用者 10/28 決定先不講，待跟承辦討論。
         已經是緊急救援就不改判，回傳 False。
         """
@@ -5679,11 +5686,26 @@ class SopEngine119:
             return False
         self._debug_print("escalate_to_emergency", {
             "reason": reason, "救護次案類": self.case.sub_category, "緊急救援次案類": sub,
+            "轉真人": transfer,
         })
         if line and not self._bridged:
             self._say(line)
-        self._switch_to_emergency_and_transfer("救護", sub, f"救護改判緊急救援-{sub}：{reason}")
-        return True
+        if transfer or self._bridged:
+            self._switch_to_emergency_and_transfer("救護", sub, f"救護改判緊急救援-{sub}：{reason}")
+            return True
+        self._migrate_case_for_main_switch("救護", "緊急救援")
+        with self._case_lock:
+            self.case.main_category = "緊急救援"
+            self.case.main_conf = 1.0
+            self.case.sub_category = sub
+            self.case.sub_conf = 1.0
+        # 次案類先設好再重抽：緊急救援抽哪些欄位要看次案類
+        self._reextract_for_new_sub(sub_fields_only=False)
+        self._emit_classification(
+            main="緊急救援", main_conf=1.0, sub=sub, sub_conf=1.0, sub_source="hard_rule",
+        )
+        self._notify_case_update()
+        raise MainCategorySwitched("救護", "緊急救援")
 
 
 # ─── CLI 快速測試入口 ─────────────────────────────────────────────────────────

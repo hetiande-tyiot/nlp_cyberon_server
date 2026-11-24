@@ -305,13 +305,17 @@ class ShaoTangShangTests(unittest.TestCase):
             "燒燙傷原因", "燙傷傷勢", "報案身分", "性別", "意識",
         ])
 
-    def test_child_transfers_to_human(self) -> None:
-        """14 歲（含）以下：轉真人。"""
-        with self.assertRaises(TransferToHumanError):
-            _, io = _run("燒燙傷", [
-                self.HOT_WATER, self.BLISTER, FAMILY, ("男生，五歲", {"patient_gender": "男性",
-                                                                    "patient_age": "5歲"}),
-            ])
+    def test_child_keeps_asking_without_transfer(self) -> None:
+        """14 歲（含）以下：不轉真人（使用者 11/24 決定），照題目表問完、講提醒語。"""
+        _, io = _run("燒燙傷", [
+            self.HOT_WATER, self.BLISTER, FAMILY,
+            ("男生，五歲", {"patient_gender": "男性", "patient_age": "5歲"}), AWAKE,
+        ])
+        self.assertNotIn("請不要掛斷電話，我馬上幫您轉接專人。", io.messages)
+        self.assertEqual(_asked("燒燙傷", io), [
+            "燒燙傷原因", "燙傷傷勢", "報案身分", "性別", "意識",
+            "可以的話，請協助沖冷水到救護人員到達為止。", "燙到的地方先不要擦任何藥。",
+        ])
 
     def test_child_age_rule(self) -> None:
         for age in ("5歲", "十四歲", "14歲", "3個月", "八歲"):

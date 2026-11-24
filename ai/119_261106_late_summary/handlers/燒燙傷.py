@@ -4,8 +4,8 @@ handlers/燒燙傷.py
 119 SOP — 燒燙傷次類別 Handler
 
 照 1028 xlsx「08-燒燙傷OK」的題目表逐題問（ems_tab_map_119.SHAO_TANG_SHANG_QUESTIONS、
-base._ask_ems_questions）。xlsx 備註另外要求：
-  - 小兒燒燙傷轉真人（小兒定義：14 歲（含）以前），轉接的做法統一在 engine._transfer_to_human
+base._ask_ems_questions）。
+xlsx 備註寫小兒燒燙傷（14 歲含以下）轉真人，使用者 11/24 決定不轉，照題目表繼續問完。
 OK 表的案類不用觸發情境，所以這裡沒有。
 題目問完講提醒語表（docs/救護提醒語_問卷回饋_1030 改.xlsx）燒燙傷的 2 句。
 
@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ems_tab_map_119 import SHAO_TANG_SHANG_QUESTIONS, is_child_age
+from ems_tab_map_119 import SHAO_TANG_SHANG_QUESTIONS
 
 from .base import SubCategoryHandler
 
@@ -41,14 +41,6 @@ class ShaoTangShangHandler(SubCategoryHandler):
         self._ask_ems_questions(engine, SHAO_TANG_SHANG_QUESTIONS)
         engine._say(_COOL_WATER_REMINDER)
         engine._say(_NO_MEDICINE_REMINDER)
-
-    def _after_ems_item(self, engine: "SopEngine119", item) -> None:
-        """
-        xlsx 備註：小兒燒燙傷轉真人。
-        年齡可能在任何一句講到（例如開頭就說「我兒子五歲」），所以每一題處理完都檢查。
-        """
-        if is_child_age(engine.case.patient_age):
-            engine._transfer_to_human(f"burn_child：{engine.case.patient_age}")
 
     def collect_caller_info(self, engine: "SopEngine119") -> None:
         """燒燙傷使用基類預設：詢問姓名與聯繫方式（無住址）。"""

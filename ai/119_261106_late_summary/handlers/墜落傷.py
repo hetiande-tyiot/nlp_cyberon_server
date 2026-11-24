@@ -40,7 +40,7 @@ class ZhuiLuoShangHandler(SubCategoryHandler):
         self._ask_ems_questions(engine, ZHUI_LUO_QUESTIONS)
 
     def _check_escalation(self, engine: "SopEngine119") -> None:
-        """xlsx 備註：尚未跳下、跳下來卡住 → 改判緊急救援-跳樓並轉真人。報案人哪一句講到都算。"""
+        """xlsx 備註：尚未跳下、跳下來卡住 → 改判緊急救援-跳樓，改問跳樓的題目（使用者 11/24 決定不轉真人）。報案人哪一句講到都算。"""
         case = engine.case
         if case.fall_status == FALL_NOT_YET:
             engine._escalate_main_to_emergency(FALL, reason="墜落傷尚未跳下", line=None)
