@@ -54,6 +54,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from address_mapper_119 import get_location_mapper
 from case_info_119 import CaseInfo119
+from complaint_flow_119 import COMPLAINT_FIELDS, COMPLAINT_MAIN, has_complaint_keyword
 from emergency_tab_map_119 import EMERGENCY_OWN_FIELDS, EMERGENCY_SHARED_FIELDS
 from handlers import (
     SHARED_SEMANTIC_SLOTS,
@@ -1023,6 +1024,20 @@ class SopEngine119:
                 and not shared_here
             ):
                 continue
+            if key in COMPLAINT_FIELDS:
+                if self.case.main_category != COMPLAINT_MAIN:
+                    continue
+                # 需要回覆、聯絡方式只收回答那兩題的話：
+                # 回答「姓名及聯繫方式」時講「電話0912…」會被當成要用電話回覆（11/25 實測）
+                if key in ("need_reply", "reply_method"):
+                    from complaint_flow_119 import NEED_REPLY_QUESTION, REPLY_METHOD_QUESTION
+
+                    asking = getattr(self, "_pending_extract_question", None) or ""
+                    if asking not in (NEED_REPLY_QUESTION, REPLY_METHOD_QUESTION):
+                        continue
+                # 固定說法允許報案人後面改口（例如需要回覆先說不用、後來又說要）
+                setattr(self.case, key, val)
+                continue
 
             # 胎數不是傷病患人數（「三胞胎」屬 multiple_pregnancy）。
             if key == "patient_count" and looks_like_pregnancy_count(val):
@@ -1907,7 +1922,9 @@ class SopEngine119:
             self._refresh_fire_subtype_from_bert()
         if self.case.main_category == "災害":
             self._refresh_disaster_subtype_from_bert()
-        if self.case.main_category in ("緊急救援", "其他案類", "檢舉投訴"):
+        # 檢舉投訴的次案類由投訴項目的回答定（handlers/檢舉投訴通用.py），不跑這裡的硬規則：
+        # 表上沒有檢舉投訴的詞，跑了反而會把已定的疑似次案類清掉
+        if self.case.main_category in ("緊急救援", "其他案類"):
             self._refresh_hard_subcategory_only()
         switched = self._maybe_reclassify_sub()
         if self.case.main_category == "火警":
@@ -2154,7 +2171,13 @@ class SopEngine119:
 
         # ── 主分類 ────────────────────────────────────────────────────────────
         self._set_stage("main_classifying")
-        main_cat, main_conf, main_margin = self._do_main_classify(first_input)
+        # 講到檢舉、投訴、陳情就直接判檢舉投訴，不等主案類模型（使用者 11/25 決定）
+        complaint_kw = has_complaint_keyword(first_input)
+        if complaint_kw:
+            self._debug_print("main_complaint_keyword", complaint_kw)
+            main_cat, main_conf, main_margin = COMPLAINT_MAIN, 1.0, 1.0
+        else:
+            main_cat, main_conf, main_margin = self._do_main_classify(first_input)
 
         # 主類別模稜兩可（信心 < 門檻 或 top1−top2 < 門檻）→ 追問釐清火災/救護。
         # 開場只問「火災還是救護」，報案人可能一句話含糊帶過（例：「有東西燒起來
@@ -2180,8 +2203,13 @@ class SopEngine119:
                 or main_margin is None or main_margin < MAIN_MARGIN_THRESHOLD
             )
         ):
-            self._ask_and_extract(_MAIN_REASK_Q)
+            reask_answer = self._ask_and_extract(_MAIN_REASK_Q)
             _main_reask += 1
+            complaint_kw = has_complaint_keyword(reask_answer)
+            if complaint_kw:
+                self._debug_print("main_complaint_keyword", complaint_kw)
+                main_cat, main_conf, main_margin = COMPLAINT_MAIN, 1.0, 1.0
+                break
             main_cat, main_conf, main_margin = self._do_main_classify(
                 self.case.full_caller_text()
             )
@@ -2205,6 +2233,12 @@ class SopEngine119:
         with self._case_lock:
             self.case.main_category = main_cat
             self.case.main_conf     = main_conf
+            if main_cat == COMPLAINT_MAIN:
+                # 檢舉投訴的地址是被投訴的地點，不是來電市話的地址：預填的地址清掉，不拿來核對
+                for name in self._INCOMING_ADDRESS_FIELDS:
+                    setattr(self.case, name, False if name == "address_suspect_error" else None)
+        if main_cat == COMPLAINT_MAIN:
+            self._incoming_address_pending = False
         # 首輪輸入發生在主類別確立前；以目前類別 schema 補抽一次。
         self._extract_all_fields_from_reply(first_input, question=first_q)
         if main_cat == "火警":
@@ -2228,6 +2262,9 @@ class SopEngine119:
         # ── 按主類別派遣 handler；進細類前可切大類後重入 ─────────────────────
         if self.case.main_category in _SWITCHABLE_MAIN_CATS:
             self._run_main_handler_until_settled()
+            return
+        if self.case.main_category == COMPLAINT_MAIN:
+            self._run_檢舉投訴()
             return
 
         # E2：其他案類轉出前先追問一次釐清，依『答案』改派救護/火警/緊急救援；
@@ -2728,6 +2765,8 @@ class SopEngine119:
             return DISASTER_EXCLUSIVE_FIELDS | DISASTER_SHARED_FIELDS
         if main_cat == "緊急救援":
             return EMERGENCY_EXCLUSIVE_FIELDS | EMERGENCY_SHARED_FIELDS
+        if main_cat == COMPLAINT_MAIN:
+            return COMPLAINT_FIELDS
         return frozenset()
 
     def _migrate_case_for_main_switch(self, old_cat: Optional[str], new_cat: str) -> None:
@@ -5586,6 +5625,23 @@ class SopEngine119:
         self._notify_case_update()
 
         handler.collect_caller_info(self)
+
+    # ── 檢舉投訴 handler ──────────────────────────────────────────────────────
+
+    def _run_檢舉投訴(self) -> None:
+        """檢舉投訴：投訴項目 → 次案類 → 投訴內容 → 地址 → 報案人資訊、回覆、補充（題目見 complaint_flow_119）。"""
+        from handlers.檢舉投訴通用 import JianJuTouSuGenericHandler
+
+        JianJuTouSuGenericHandler().run(self)
+
+    def _append_complaint_content(self, text: str) -> None:
+        piece = (text or "").strip()
+        if not piece:
+            return
+        with self._case_lock:
+            current = (self.case.complaint_content or "").strip()
+            self.case.complaint_content = f"{current}\n{piece}" if current else piece
+        self._notify_case_update()
 
     def _fields_category(self) -> Optional[str]:
         """

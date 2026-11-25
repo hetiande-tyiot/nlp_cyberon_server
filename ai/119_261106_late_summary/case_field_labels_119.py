@@ -248,6 +248,16 @@ LABELS: Dict[str, str] = {
     "door_kind": "門的種類",
     "door_locksmith": "鑰匙鎖匠",
     "door_consent": "同意破門",
+    # 檢舉投訴（1113(改) xlsx）
+    "complaint_content": "投訴內容",
+    "complaint_ongoing": "持續狀態",
+    "complaint_violation": "違規行為",
+    "cylinder_location": "鋼瓶位置",
+    "complaint_place_name": "場所名稱",
+    "need_reply": "需要回覆",
+    "reply_method": "聯絡方式",
+    "caller_email": "電子信箱",
+    "complaint_supplement": "補充內容",
     # 元資訊
     "case_summary": "案情摘要",
     "flow_stage": "流程階段",
