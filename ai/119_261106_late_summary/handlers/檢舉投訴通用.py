@@ -33,6 +33,7 @@ from complaint_flow_119 import (
     SUPPLEMENT_QUESTION,
     TRANSFER_SUBS,
     match_complaint_subcategory,
+    spoken_email,
 )
 
 if TYPE_CHECKING:
@@ -157,13 +158,24 @@ class JianJuTouSuGenericHandler:
         engine._notify_case_update()
 
         engine._set_stage("檢舉投訴_email")
-        engine._ask_and_extract(EMAIL_QUESTION)
+        self._apply_spoken_email(engine, engine._ask_and_extract(EMAIL_QUESTION))
+
+    def _apply_spoken_email(self, engine: "SopEngine119", answer: str) -> None:
+        """報案人唸了信箱（有講小老鼠、@）就用規則轉出來的寫法，蓋掉 LLM 抽的；後面改口也照新的。"""
+        email = spoken_email(answer)
+        if not email:
+            return
+        engine._debug_print("complaint_spoken_email", {"answer": answer, "email": email})
+        with engine._case_lock:
+            engine.case.caller_email = email
+        engine._notify_case_update()
 
     def _ask_reply(self, engine: "SopEngine119") -> None:
         from sop_utils_119 import parse_yes_no_for_question
 
         engine._set_stage("檢舉投訴_need_reply")
         answer = engine._ask_and_extract(NEED_REPLY_QUESTION)
+        self._apply_spoken_email(engine, answer)
         need = engine.case.need_reply
         if need is None:
             yes_no = parse_yes_no_for_question(NEED_REPLY_QUESTION, answer)
@@ -175,13 +187,14 @@ class JianJuTouSuGenericHandler:
         if need != "是" or engine._is_field_filled("reply_method"):
             return
         engine._set_stage("檢舉投訴_reply_method")
-        engine._ask_and_extract(REPLY_METHOD_QUESTION)
+        self._apply_spoken_email(engine, engine._ask_and_extract(REPLY_METHOD_QUESTION))
 
     def _ask_supplement(self, engine: "SopEngine119") -> None:
         from sop_utils_119 import parse_yes_no_for_question
 
         engine._set_stage("檢舉投訴_supplement")
         answer = engine._ask_and_extract(SUPPLEMENT_QUESTION)
+        self._apply_spoken_email(engine, answer)  # 例如「信箱錯了，是…小老鼠…」
         if not answer.strip():
             return
         # 只回「沒有」「不用了，謝謝」就是沒有補充；其他內容照原話記下來

@@ -142,6 +142,39 @@ def has_complaint_keyword(text: str) -> Optional[str]:
     return None
 
 
+_SPOKEN_EMAIL_MAP = (
+    ("小老鼠", "@"), ("老鼠", "@"), ("＠", "@"),
+    ("點", "."), ("。", "."), ("．", "."),
+    ("零", "0"), ("一", "1"), ("二", "2"), ("三", "3"), ("四", "4"),
+    ("五", "5"), ("六", "6"), ("七", "7"), ("八", "8"), ("九", "9"),
+)
+_EMAIL_RE = re.compile(r"[a-z0-9][a-z0-9._%+-]*@[a-z0-9-]+(?:\.[a-z0-9-]+)+")
+
+
+def spoken_email(text: str) -> Optional[str]:
+    """
+    把唸出來的信箱轉成信箱格式。11/25 912 實測 LLM 兩次都拼錯
+    （「AP638 小老鼠N T PC點點T W」記成 AP638NTPC@TW），改用規則：
+    小老鼠→@、點→.、中文數字→阿拉伯數字，拿掉空白與字母之間的點（「A.K.」→AK），
+    連續的點（STT 常重複「點點」）合成一個，全部轉小寫。轉不出合法格式就回傳 None。
+    """
+    s = text or ""
+    # 英文唸法 at、dot 只認前後是空白的整個字，不然 kate、dotty 這種名字會被拆掉
+    s = re.sub(r"(?i)(?<![a-z])at(?![a-z])", "@", s)
+    s = re.sub(r"(?i)(?<![a-z])dot(?![a-z])", ".", s)
+    if not any(k in s for k in ("小老鼠", "老鼠", "@", "＠")):
+        return None
+    # 「A.K.863」這種逐字母唸、STT 加了點的，先把「單一字母.」的點拿掉
+    s = re.sub(r"(?<![A-Za-z])([A-Za-z])\.(?=[A-Za-z0-9 ])", r"\1", s)
+    for spoken, char in _SPOKEN_EMAIL_MAP:
+        s = s.replace(spoken, char)
+    s = re.sub(r"[^A-Za-z0-9@._%+-]", "", s).lower()
+    s = re.sub(r"\.{2,}", ".", s).strip(".")
+    s = s.replace(".@", "@").replace("@.", "@")
+    found = _EMAIL_RE.search(s)
+    return found.group(0) if found else None
+
+
 def match_complaint_subcategory(text: str) -> Tuple[Optional[str], Optional[str]]:
     """從投訴項目的回答定次案類。回傳 (次案類, 命中的詞)；都沒有就 (None, None)。"""
     compact = _compact(text)

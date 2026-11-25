@@ -236,6 +236,30 @@ class ComplaintFlowTests(unittest.TestCase):
         self.assertIsNone(engine.case.reply_method)
         self.assertNotIn(REPLY_METHOD_QUESTION, io.messages)
 
+    def test_spoken_email_from_real_calls(self) -> None:
+        # 11/25 912 實測兩通，LLM 記成 AP638NTPC@TW、AK8638@NTPTW
+        from complaint_flow_119 import spoken_email
+
+        self.assertEqual(spoken_email("AP638 小老鼠N T PC點點T W。"), "ap638@ntpc.tw")
+        self.assertEqual(spoken_email("A.K.863八小老鼠N T PC點點T W。"), "ak8638@ntpc.tw")
+        self.assertEqual(spoken_email("kate at gmail dot com"), "kate@gmail.com")
+        self.assertIsNone(spoken_email("嗯，沒有。"))
+
+    def test_email_corrected_in_supplement(self) -> None:
+        steps = [
+            ("我要投訴", {}),
+            ("消防安全", {}),
+            ("板橋區中山路1段161號8樓，廚房沒有設備，叫板橋瓦斯行", {
+                "address": "板橋區中山路1段161號8樓", "complaint_place_name": "板橋瓦斯行",
+            }),
+            ("吳先生，0933777989", {"caller_name": "吳先生", "caller_contact": "0933777989"}),
+            ("A.K.863小老鼠N T PC點點T W。", {"caller_email": "AK863@NTPTW"}),
+            ("不用", {"need_reply": "否"}),
+            ("信箱錯了，A K863 八小老鼠N T PC點點T W。", {}),
+        ]
+        engine, io, _clf = _run(steps)
+        self.assertEqual(engine.case.caller_email, "ak8638@ntpc.tw")
+
     def test_complaint_fields_only_written_for_complaint(self) -> None:
         engine = SopEngine119(io=ScriptedIO([]), llm_extractor=None)
         engine.case.main_category = "救護"
