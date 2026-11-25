@@ -180,7 +180,7 @@ def spoken_email(text: str) -> Optional[str]:
     if not found:
         return None
     # 「.COM 打 T W」這種 .tw 前的點沒聽到：.comtw → .com.tw（gov、edu、org、net 一樣）
-    return re.sub(r"\.(com|gov|edu|org|net)tw$", r"..tw", found.group(0))
+    return re.sub(r"\.(com|gov|edu|org|net)tw$", r".\g<1>.tw", found.group(0))
 
 
 def match_complaint_subcategory(text: str) -> Tuple[Optional[str], Optional[str]]:
