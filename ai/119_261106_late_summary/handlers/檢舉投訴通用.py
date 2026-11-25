@@ -51,7 +51,10 @@ def _is_nothing_more(answer: str) -> bool:
     import re
 
     core = re.sub(r"[\s，。,.！!？?、～~]|^(嗯|呃|喔|啊)+|(喔|啦|啊|耶|了啦)$", "", answer or "")
-    return not core or core in _NOTHING_MORE
+    if not core or core in _NOTHING_MORE:
+        return True
+    # 「大概這樣」「差不多就這樣」「應該沒有了」這種短句也算（11/25 912 實測「呃，大概這樣。」被記進內容）
+    return len(core) <= 8 and any(p in core for p in ("這樣", "沒有了", "沒了", "講完", "說完", "以上"))
 
 
 class JianJuTouSuGenericHandler:

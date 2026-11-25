@@ -144,7 +144,7 @@ def has_complaint_keyword(text: str) -> Optional[str]:
 
 _SPOKEN_EMAIL_MAP = (
     ("小老鼠", "@"), ("老鼠", "@"), ("＠", "@"),
-    ("點", "."), ("。", "."), ("．", "."),
+    ("點", "."), ("．", "."),
     ("零", "0"), ("一", "1"), ("二", "2"), ("三", "3"), ("四", "4"),
     ("五", "5"), ("六", "6"), ("七", "7"), ("八", "8"), ("九", "9"),
 )
@@ -168,11 +168,19 @@ def spoken_email(text: str) -> Optional[str]:
     s = re.sub(r"(?<![A-Za-z])([A-Za-z])\.(?=[A-Za-z0-9 ])", r"\1", s)
     for spoken, char in _SPOKEN_EMAIL_MAP:
         s = s.replace(spoken, char)
+    # 「。」是 STT 自己斷句加的標點，不是報案人唸的「點」（11/25 912 實測「T L L。Y A N」被拆成 tll.yan）
     s = re.sub(r"[^A-Za-z0-9@._%+-]", "", s).lower()
+    # 「AT GMAIL小老鼠」這種 @ 講兩次的，只留第一個
+    if s.count("@") > 1:
+        head, _, tail = s.partition("@")
+        s = head + "@" + tail.replace("@", "")
     s = re.sub(r"\.{2,}", ".", s).strip(".")
     s = s.replace(".@", "@").replace("@.", "@")
     found = _EMAIL_RE.search(s)
-    return found.group(0) if found else None
+    if not found:
+        return None
+    # 「.COM 打 T W」這種 .tw 前的點沒聽到：.comtw → .com.tw（gov、edu、org、net 一樣）
+    return re.sub(r"\.(com|gov|edu|org|net)tw$", r"..tw", found.group(0))
 
 
 def match_complaint_subcategory(text: str) -> Tuple[Optional[str], Optional[str]]:

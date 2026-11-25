@@ -248,6 +248,8 @@ class ComplaintFlowTests(unittest.TestCase):
         self.assertEqual(spoken_email("A.K.863八小老鼠N T PC點點T W。"), "ak8638@ntpc.tw")
         self.assertEqual(spoken_email("kate at gmail dot com"), "kate@gmail.com")
         self.assertIsNone(spoken_email("嗯，沒有。"))
+        # 18:36 實測：「。」是 STT 的斷句、@ 講了兩次、.tw 前的點沒聽到
+        self.assertEqual(spoken_email("T L L。Y A N。AT GMAIL小老鼠。.COM打T W。"), "tllyan@gmail.com.tw")
 
     def test_email_corrected_in_supplement(self) -> None:
         steps = [
