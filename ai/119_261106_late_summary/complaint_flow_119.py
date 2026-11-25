@@ -93,7 +93,7 @@ ADDRESS_QUESTIONS: Tuple[str, ...] = (
 ADDRESS_CONFIRMED_LINE = "已確認地址。"
 
 NAME_CONTACT_QUESTION = "請問您姓名及聯繫方式？"
-EMAIL_QUESTION = "請問您E-MAIL電子信箱？"
+EMAIL_QUESTION = "請問您電子信箱？"
 NEED_REPLY_QUESTION = "請問針對此次反應，需要回報後續嗎？"
 REPLY_METHOD_QUESTION = "請問是要E-MAIL電子郵件還是電話回覆呢"
 SUPPLEMENT_QUESTION = "最後，請問您還有沒有要補充的嗎？"
