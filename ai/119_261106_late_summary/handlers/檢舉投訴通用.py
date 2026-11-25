@@ -40,6 +40,20 @@ if TYPE_CHECKING:
     from sop_119_engine import SopEngine119
 
 
+_NOTHING_MORE = frozenset({
+    "沒有", "沒有了", "沒了", "就這樣", "就這樣了", "講完了", "我講完了", "說完了", "以上", "沒有其他",
+    "好", "嗯", "對", "沒", "無",
+})
+
+
+def _is_nothing_more(answer: str) -> bool:
+    """接著說時只回「沒有了」「就這樣」這類話：表示講完了，這句不記進投訴內容。"""
+    import re
+
+    core = re.sub(r"[\s，。,.！!？?、～~]|^(嗯|呃|喔|啊)+|(喔|啦|啊|耶|了啦)$", "", answer or "")
+    return not core or core in _NOTHING_MORE
+
+
 class JianJuTouSuGenericHandler:
     """檢舉投訴大類流程（不登記於子類 registry）。"""
 
@@ -105,14 +119,19 @@ class JianJuTouSuGenericHandler:
         engine._append_complaint_content(answer)
 
         engine._set_stage("檢舉投訴_continue")
-        for _ in range(MAX_CONTINUE):
-            items_done = is_usable_address(engine.case.address) and all(
-                engine._is_field_filled(field) for field in fields
-            )
-            if items_done or self._caller_finished(engine, question, answer):
-                break
+        # 比照回報，至少再問一次「請您接著說」，避免報案人還沒講完就被截斷（使用者 11/25 決定）；
+        # 之後問句列的項目還沒講齊、報案人也還沒說完，才再請他接著說（總共最多 MAX_CONTINUE 次）
+        for asked in range(MAX_CONTINUE):
+            if asked:
+                items_done = is_usable_address(engine.case.address) and all(
+                    engine._is_field_filled(field) for field in fields
+                )
+                if items_done or self._caller_finished(engine, question, answer):
+                    break
             question = CONTINUE_QUESTION
             answer = engine._ask_and_extract(question)
+            if _is_nothing_more(answer):
+                break
             engine._append_complaint_content(answer)
 
     def _caller_finished(self, engine: "SopEngine119", question: str, answer: str) -> bool:

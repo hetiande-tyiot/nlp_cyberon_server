@@ -124,6 +124,7 @@ class ComplaintFlowTests(unittest.TestCase):
             ("在板橋區文化路一段100號，現在還在放", {
                 "address": "板橋區文化路一段100號", "complaint_ongoing": "仍在進行",
             }),
+            ("沒有了", {}),
             *CLOSING_STEPS,
             ("不用", {"need_reply": "否"}),
             ("沒有了", {}),
@@ -135,6 +136,7 @@ class ComplaintFlowTests(unittest.TestCase):
         self.assertEqual(io.messages[1:], [
             ITEM_QUESTION,
             DETAIL_QUESTIONS["爆竹煙火"],
+            CONTINUE_QUESTION,
             NAME_CONTACT_QUESTION,
             EMAIL_QUESTION,
             NEED_REPLY_QUESTION,
@@ -210,6 +212,7 @@ class ComplaintFlowTests(unittest.TestCase):
             ("我要檢舉有人在賣鞭炮", {}),
             ("就是那個", {}),
             ("三重區正義北路10號", {"address": "三重區正義北路10號", "complaint_ongoing": "不確定"}),
+            ("就這樣", {}),
             *CLOSING_STEPS,
             ("不用", {"need_reply": "否"}),
             ("沒有", {}),
@@ -223,6 +226,7 @@ class ComplaintFlowTests(unittest.TestCase):
             ("我要檢舉", {}),
             ("煙花爆竹", {}),
             ("三重區重新路四段100號，還在放", {"address": "三重區重新路四段100號", "complaint_ongoing": "仍在進行"}),
+            ("沒有", {}),
             ("我姓陳，電話0912345678", {
                 "caller_name": "陳", "caller_contact": "0912345678",
                 "reply_method": "電話", "need_reply": "是",
@@ -252,6 +256,7 @@ class ComplaintFlowTests(unittest.TestCase):
             ("板橋區中山路1段161號8樓，廚房沒有設備，叫板橋瓦斯行", {
                 "address": "板橋區中山路1段161號8樓", "complaint_place_name": "板橋瓦斯行",
             }),
+            ("沒有了", {}),
             ("吳先生，0933777989", {"caller_name": "吳先生", "caller_contact": "0933777989"}),
             ("A.K.863小老鼠N T PC點點T W。", {"caller_email": "AK863@NTPTW"}),
             ("不用", {"need_reply": "否"}),
