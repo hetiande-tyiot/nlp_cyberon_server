@@ -260,6 +260,27 @@ class ComplaintFlowTests(unittest.TestCase):
         engine, io, _clf = _run(steps)
         self.assertEqual(engine.case.caller_email, "ak8638@ntpc.tw")
 
+    def test_unclear_need_reply_asked_again_and_null_string_ignored(self) -> None:
+        # 11/25 912 實測：回答「他們。」沒記到要不要回覆；場所名稱被記成字串 null
+        steps = [
+            ("我要檢舉", {}),
+            ("瓦斯行", {}),
+            ("淡水區中山路188號樓下的瓦斯行，瓦斯放在外面", {
+                "address": "淡水區中山路188號", "cylinder_location": "店外",
+                "complaint_place_name": "null",
+            }),
+            ("沒有了", {}),
+            ("123456", {"caller_contact": "123456"}),
+            ("沒有", {}),
+            ("他們。", {}),
+            ("不用", {"need_reply": "否"}),
+            ("沒有", {}),
+        ]
+        engine, io, _clf = _run(steps, finished=("沒有了",))
+        self.assertIsNone(engine.case.complaint_place_name)
+        self.assertEqual(io.messages.count(NEED_REPLY_QUESTION), 2)
+        self.assertEqual(engine.case.need_reply, "否")
+
     def test_complaint_fields_only_written_for_complaint(self) -> None:
         engine = SopEngine119(io=ScriptedIO([]), llm_extractor=None)
         engine.case.main_category = "救護"

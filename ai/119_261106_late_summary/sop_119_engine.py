@@ -1027,6 +1027,9 @@ class SopEngine119:
             if key in COMPLAINT_FIELDS:
                 if self.case.main_category != COMPLAINT_MAIN:
                     continue
+                # LLM 有時回字串 "null"（11/25 912 實測場所名稱記成 null）
+                if isinstance(val, str) and val.strip().lower() in ("", "null", "none"):
+                    continue
                 # 需要回覆、聯絡方式只收回答那兩題的話：
                 # 回答「姓名及聯繫方式」時講「電話0912…」會被當成要用電話回覆（11/25 實測）
                 if key in ("need_reply", "reply_method"):

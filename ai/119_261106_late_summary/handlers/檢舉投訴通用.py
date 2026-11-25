@@ -174,16 +174,21 @@ class JianJuTouSuGenericHandler:
         from sop_utils_119 import parse_yes_no_for_question
 
         engine._set_stage("檢舉投訴_need_reply")
-        answer = engine._ask_and_extract(NEED_REPLY_QUESTION)
-        self._apply_spoken_email(engine, answer)
-        need = engine.case.need_reply
-        if need is None:
-            yes_no = parse_yes_no_for_question(NEED_REPLY_QUESTION, answer)
-            if yes_no is not None:
-                need = "是" if yes_no else "否"
-                with engine._case_lock:
-                    engine.case.need_reply = need
-                engine._notify_case_update()
+        # 聽不出要不要回覆就再問一次（11/25 912 實測 STT 只聽到「他們。」）
+        need = None
+        for _ in range(2):
+            answer = engine._ask_and_extract(NEED_REPLY_QUESTION)
+            self._apply_spoken_email(engine, answer)
+            need = engine.case.need_reply
+            if need is None:
+                yes_no = parse_yes_no_for_question(NEED_REPLY_QUESTION, answer)
+                if yes_no is not None:
+                    need = "是" if yes_no else "否"
+                    with engine._case_lock:
+                        engine.case.need_reply = need
+                    engine._notify_case_update()
+            if need is not None:
+                break
         if need != "是" or engine._is_field_filled("reply_method"):
             return
         engine._set_stage("檢舉投訴_reply_method")
