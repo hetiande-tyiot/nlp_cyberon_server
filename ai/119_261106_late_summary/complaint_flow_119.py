@@ -24,7 +24,7 @@ COMPLAINT_MAIN_KEYWORDS: Tuple[str, ...] = ("檢舉", "投訴", "陳情", "我�
 # 前面是否定詞就不算（「不是要檢舉」）
 _NEGATED = re.compile(r"(不是要|不是|不要|沒有要|不用)$")
 
-ITEM_QUESTION = "請問你要投訴的項目是啥？是煙花爆竹、瓦斯罐還是消防安全？"
+ITEM_QUESTION = "請問你要投訴的項目是啥？是爆竹煙火、瓦斯行還是消防安全？"
 
 SUB_FIREWORKS = "爆竹煙火"
 SUB_LPG = "液化石油氣鋼瓶"
