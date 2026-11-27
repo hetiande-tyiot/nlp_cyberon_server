@@ -75,12 +75,12 @@ SHARED_SEMANTIC_SLOTS = frozenset({
 
 
 def get_handler(sub_cat: str | None) -> SubCategoryHandler:
-    """依次類別名稱取得對應 handler；未登記的次類別返回通用基類 handler。"""
+    """依次類別名稱取得對應 handler；未登記的次類別回傳通用基類 handler。"""
     return _REGISTRY.get(sub_cat or "", _DEFAULT_HANDLER)
 
 
 def sop_slots_for(sub_cat: str | None) -> tuple[str, ...]:
-    """返回該子類會詢問的 SOP 槽位。"""
+    """回傳該子類會詢問的 SOP 槽位。"""
     return tuple(get_handler(sub_cat).SOP_SLOTS)
 
 

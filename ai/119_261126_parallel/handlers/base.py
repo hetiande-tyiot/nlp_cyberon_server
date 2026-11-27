@@ -201,7 +201,7 @@ class SubCategoryHandler:
                     text,
                     schema={"need_break_in": "true|false|null"},
                     rules=(
-                        "判斷【文本】是否表示『現在需要消防破門才能接觸到傷病患』。\n"
+                        "判斷【文字】是否表示『現在需要消防破門才能接觸到傷病患』。\n"
                         "- 當事人把自己反鎖在房間/屋內、門打不開、進不去、需要破門 → true\n"
                         "- 門開著/進得去/已經進去了/已破門進去/只是假設或擔心/過去發生"
                         "現已解決 → false\n"
@@ -286,8 +286,8 @@ class SubCategoryHandler:
         include_address=True ：問「姓名、聯繫方式與住址」，並多抽 caller_address
 
         此方法同時負責：
-        - stage 設置
-        - 詢問報警人
+        - stage 設定
+        - 詢問報案人
         - LLM 抽取
         - 無資訊時轉人工
         - 複讀確認
@@ -302,7 +302,7 @@ class SubCategoryHandler:
         else:
             question = "請問你的姓名與聯繫方式？"
 
-        # 每則報警人回答都走通用 LLM 全欄位抽取
+        # 每則報案人回答都走通用 LLM 全欄位抽取
         caller_info_text = engine._ask_and_extract(question)
 
         caller_name    = engine.case.caller_name

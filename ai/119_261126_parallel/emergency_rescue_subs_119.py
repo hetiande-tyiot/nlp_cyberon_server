@@ -876,7 +876,7 @@ def subs_schema_and_rules() -> tuple[Dict[str, str], str]:
         "door_age": "string|null",
     }
     rules = (
-        "【溺水、跳水、跳樓】只依報警人本輪實際回答抽取；未提及 → null，"
+        "【溺水、跳水、跳樓】只依報案人本輪實際回答抽取；未提及 → null，"
         "不得從受理員問題複製答案。固定說法只能從列出的字選一個。\n"
         "- drown_caller_role：路人、路過 → 路人；家屬 → 家屬；海巡 → 海巡；"
         "其他身分照原話。沒講身分 → null。\n"

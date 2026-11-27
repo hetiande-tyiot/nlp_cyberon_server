@@ -6,7 +6,7 @@ sop_119_engine.py
 架構原則：
   - LLM 只負責抽取，腳本負責對話流程（絕不讓 LLM 決定下一句話）
   - DialogueIO 抽象隔離 I/O（支援 CLI / Streamlit Queue 橋接）
-  - 每輪報警人輸入後：通用字段嘗試抽取 + 案情摘要更新
+  - 每輪報案人輸入後：通用欄位嘗試抽取 + 案情摘要更新
 
 使用方式（CLI 測試）::
 
@@ -175,21 +175,21 @@ class DialogueIO(ABC):
 
 
 class CliDialogueIO(DialogueIO):
-    """CLI 調試用 I/O：say→print，hear_text→stdin。"""
+    """CLI 除錯用 I/O：say→print，hear_text→stdin。"""
 
     def say(self, text: str) -> None:
         print(f"\n【系統】{text}", flush=True)
 
     def hear_text(self) -> str:
         try:
-            return input("【報警人】").strip()
+            return input("【報案人】").strip()
         except EOFError:
             return ""
 
 
 class QueueDialogueIO(DialogueIO):
     """
-    Streamlit 線程橋接 I/O。
+    Streamlit 執行緒橋接 I/O。
 
     output_q 事件格式
     -----------------
@@ -215,7 +215,7 @@ class QueueDialogueIO(DialogueIO):
         self._output_q.put({"type": "chat", "role": "assistant", "text": text})
 
     def hear_text(self) -> str:
-        """等待報警人輸入（caller 訊息由 Streamlit UI 自行顯示，避免重複）。"""
+        """等待報案人輸入（caller 訊息由 Streamlit UI 自行顯示，避免重複）。"""
         return self._input_q.get()
 
     def emit(self, event: Dict[str, Any]) -> None:
@@ -225,7 +225,7 @@ class QueueDialogueIO(DialogueIO):
 
 # ─── 流程控制訊號 / 例外 ──────────────────────────────────────────────────────
 
-# UI 主動結束時寫入 input_q 的哨兵值（不會當成報警人原話入 transcript）
+# UI 主動結束時寫入 input_q 的哨兵值（不會當成報案人原話入 transcript）
 END_FLOW_SENTINEL = "__END_FLOW__"
 
 _RESCUE_SLOT_MEANINGS: Dict[str, str] = {
@@ -297,9 +297,9 @@ _RESCUE_SLOT_MEANINGS: Dict[str, str] = {
 }
 
 
-# ─── 救護、緊急救援次案類判定：信心度追問閾值 ──────────────────────────────────
+# ─── 救護、緊急救援次案類判定：信心度追問門檻值 ──────────────────────────────────
 # 於 _accepted_emergency_sub()、_settle_emergency_subcategory()、_ems_sub_settled() 使用。
-#   CONF   : top-1 置信度低於此值 → 追問（模型本身沒把握）
+#   CONF   : top-1 信心值低於此值 → 追問（模型本身沒把握）
 #   MARGIN : top1−top2 機率差低於此值 → 追問（前兩名咬得很近、兩類難分）
 #   MAX_REASK : 最多追問次數
 SUB_CONF_THRESHOLD: float = 0.7
@@ -329,7 +329,7 @@ def _ems_sub_settled(sub: Optional[str], conf: Optional[float], source: Optional
 
 # ─── 火警次案類：margin 閘門 ─────────────────────────────────────────────────────
 # 火警不走「追問發生什麼事」，而是每輪自動重跑分類。除了既有的
-# FIRE_BERT_CONF_THRESHOLD(=0.5) 置信度門檻，再加 top1−top2 margin 門檻：
+# FIRE_BERT_CONF_THRESHOLD(=0.5) 信心值門檻，再加 top1−top2 margin 門檻：
 # 前兩名咬得太近（兩類難分）時不填入/不切換，等文字更清楚的下一輪再說。
 FIRE_SUB_MARGIN_THRESHOLD: float = 0.15
 
@@ -349,7 +349,7 @@ AMBIGUOUS_RESCUE_SUBCATS: Tuple[str, ...] = ("打架受傷",)
 # 分類階段：自傷類一律先走救護（上吊即使需破門，也是先進救護上吊流程，之後才於流程中
 # 轉緊急救援——那是下游 mid-flow 轉換，不在此分類判斷）。
 SELF_HARM_RESCUE_SUBCATS: Tuple[str, ...] = ("上吊", "割腕", "燒炭", "吞食藥物")
-# 墜落傷判定規則（受理員實務，用戶告知）：墜落預設走救護「墜落傷」；唯當事人被卡住/
+# 墜落傷判定規則（受理員實務，使用者告知）：墜落預設走救護「墜落傷」；唯當事人被卡住/
 # 夾住/在一般人到不了處才「於分類階段」即算緊急救援。命中時 E1 不把墜落搶回救護。
 FALL_TRAP_KW: Tuple[str, ...] = (
     "受困", "困住", "卡住", "卡在", "夾住", "夾在", "被壓", "壓住", "壓在",
@@ -357,7 +357,7 @@ FALL_TRAP_KW: Tuple[str, ...] = (
     "山谷", "懸崖", "峭壁", "深井", "水溝", "邊坡", "到不了", "無法到達",
 )
 # 需破門/進不去的訊號：上吊等自傷案「流程中」發現需消防破門（如當事人反鎖在家）→
-# 改判緊急救援、加派消防車（用戶告知的實務規則）。用否定感知避免「沒有反鎖/進得去」。
+# 改判緊急救援、加派消防車（使用者告知的實務規則）。用否定感知避免「沒有反鎖/進得去」。
 BREAK_IN_KW: Tuple[str, ...] = (
     "破門", "要破門", "需要破門", "撞門", "門反鎖", "反鎖", "門鎖住", "鎖住",
     "門打不開", "打不開", "進不去", "進不了", "門開不了", "打不開門", "鎖在裡面",
@@ -637,9 +637,9 @@ class SopEngine119:
         self._cause_ingestion_probed = False
         # 地址流程跑完即上鎖，之後不再讓地標/捷運/路口關鍵字覆寫已成立的地點
         self._address_locked = False
-        # 問地址、重問地址期間為真；這輪報警人回復不進分類器拼接。
+        # 問地址、重問地址期間為真；這輪報案人回復不進分類器拼接。
         self._asking_address = False
-        # 地址提問結束時的報警人輪數。摘要要等比這更新的一輪才進模型。
+        # 地址提問結束時的報案人輪數。摘要要等比這更新的一輪才進模型。
         self._address_done_caller_count: Optional[int] = None
         # 有沒有對報案人說過「車已派出」，讓派車那句整通只講一次（見 _announce_dispatch）。
         # 2026-09-06 04:46 實測，申訴案沒問到地址、沒派任何車，卻對報案人說「救護車已派出」，
@@ -724,11 +724,11 @@ class SopEngine119:
         return text
 
     def _get_last_assistant_question(self) -> Optional[str]:
-        """從 transcript 取本輪對應的受理員問句（跳過最後一則報警人回答）。"""
+        """從 transcript 取本輪對應的受理員問句（跳過最後一則報案人回答）。"""
         transcript = self.case.transcript or []
         if len(transcript) < 2:
             return None
-        # transcript[-1] 為當前報警人回答，向前找最近受理員問句
+        # transcript[-1] 為當前報案人回答，向前找最近受理員問句
         for turn in reversed(transcript[:-1]):
             if turn.get("role") == "assistant":
                 q = (turn.get("text") or "").strip()
@@ -737,7 +737,7 @@ class SopEngine119:
         return None
 
     def _iter_caller_qa_pairs(self) -> List[tuple]:
-        """從 transcript 產生 (受理員問題, 報警人回答) 序列。"""
+        """從 transcript 產生 (受理員問題, 報案人回答) 序列。"""
         pairs: List[tuple] = []
         last_q: Optional[str] = None
         for turn in self.case.transcript:
@@ -755,8 +755,8 @@ class SopEngine119:
 
     def _ensure_known_fields_from_history(self) -> None:
         """
-        從尚未處理的歷史報警人輸入中補抽各欄位。
-        每一則報警人回答都以 LLM 跨欄位抽取為準（與 _after_caller_input 一致）。
+        從尚未處理的歷史報案人輸入中補抽各欄位。
+        每一則報案人回答都以 LLM 跨欄位抽取為準（與 _after_caller_input 一致）。
         """
         pairs = self._iter_caller_qa_pairs()
         if self._extracted_caller_count >= len(pairs):
@@ -843,13 +843,13 @@ class SopEngine119:
         return self._hear()
 
     def _ask_and_extract(self, question: str) -> str:
-        """詢問並以「本輪問題 + 報警人回答」觸發 LLM 跨欄位抽取。"""
+        """詢問並以「本輪問題 + 報案人回答」觸發 LLM 跨欄位抽取。"""
         answer = self._ask(question)
         self._after_caller_input(answer, question=question)
         return answer
 
     def _ask_address_and_extract(self, question: str) -> str:
-        """問地址或重問地址。這輪報警人回復不進分類器拼接。"""
+        """問地址或重問地址。這輪報案人回復不進分類器拼接。"""
         self._asking_address = True
         try:
             return self._ask_and_extract(question)
@@ -1281,7 +1281,7 @@ class SopEngine119:
             self.case.sub_category = name
 
     def _apply_location_rules(self, caller_text: str) -> None:
-        """以确定性规则补强本轮地点组件，并重组可显示地址。"""
+        """以確定性規則補強本輪地點元件，並重組可顯示地址。"""
         text = (caller_text or "").strip()
         if not text:
             return
@@ -1398,7 +1398,7 @@ class SopEngine119:
             elif highway_address and self.case.location_type == "highway":
                 self.case.address = highway_address
 
-            # 无 LLM 时，仍保留明确的地标、捷运或未完成路口/高速公路原话。
+            # 無 LLM 時，仍保留明確的地標、捷運或未完成路口/高速公路原話。
             if (
                 not is_usable_address(self.case.address)
                 and explicit_type in {"intersection", "highway", "mrt", "landmark"}
@@ -1408,7 +1408,7 @@ class SopEngine119:
                     self.case.address = candidate
 
     def _refresh_location_type(self) -> Optional[str]:
-        """结合名单与规则校正地点类别，明确规则优先于 LLM 猜测。"""
+        """結合名單與規則校正地點類別，明確規則優先於 LLM 猜測。"""
         # 地址流程結束、上鎖後地點類型就不再改。地標確認後地址是「板橋區圖書館（新北市板橋區篤行路二段133號）」，
         # 重新判斷會被當成一般門牌，接著被後面的對話重組成門牌（11/18 那通就是這樣）。
         if self._address_locked and is_usable_address(self.case.address):
@@ -1447,7 +1447,7 @@ class SopEngine119:
     )
 
     def _normalize_location_fields(self, *, include_street: bool = None) -> None:
-        """對地址及相關組件執行三輪映射（行政區 → 街路 → 其他）。
+        """對地址及相關元件執行三輪映射（行政區 → 街路 → 其他）。
 
         街路映射預設延後：先拿報案人原話問 addrCheck，查無才套 map_street。
         見 `_street_mapping_enabled`。
@@ -1666,9 +1666,9 @@ class SopEngine119:
         current_address: str,
     ) -> Optional[str]:
         """
-        地址確認環節：從報警人回答中抽取並合併更精確地址。
+        地址確認環節：從報案人回答中抽取並合併更精確地址。
 
-        報警人常不回「是/否」，而是直接補門牌，如「連城路347巷1弄2號附近」；
+        報案人常不回「是/否」，而是直接補門牌，如「連城路347巷1弄2號附近」；
         或否認後改報「不是，民權街二段87號一樓」。
         """
         spoken_clean = clean_address_fragment(caller_text)
@@ -1759,7 +1759,7 @@ class SopEngine119:
         )
 
     def _ensure_address_from_caller_history(self) -> None:
-        """從已有報警人輸入中補抽地址（含第一輪），用於跳過地址詢問。"""
+        """從已有報案人輸入中補抽地址（含第一輪），用於跳過地址詢問。"""
         self._clear_unusable_address()
         # 行動預填的區名也算 usable，但不能因此跳過歷史裡更完整的地址。
         if (
@@ -1918,7 +1918,7 @@ class SopEngine119:
         question: Optional[str] = None,
     ) -> None:
         """
-        對單則報警人回答依案件類型抽取欄位並填入空欄位。
+        對單則報案人回答依案件類型抽取欄位並填入空欄位。
 
         原則：
         - 每一則回答都走 LLM，但只抽通用欄位與目前案件類型欄位
@@ -2058,7 +2058,7 @@ class SopEngine119:
         caller_text: str,
         question: Optional[str] = None,
     ) -> None:
-        """每輪報警人輸入後觸發：LLM 全欄位抽取 + 案情摘要更新。"""
+        """每輪報案人輸入後觸發：LLM 全欄位抽取 + 案情摘要更新。"""
         if not (caller_text or "").strip():
             return
 
@@ -2142,7 +2142,7 @@ class SopEngine119:
 
     def run(self) -> None:
         """
-        SOP 主流程入口。在工作線程中調用。
+        SOP 主流程入口。在工作執行緒中呼叫。
         異常時推送 error 事件，始終推送 stopped 事件。
         """
         try:
@@ -2818,7 +2818,7 @@ class SopEngine119:
         )
 
     def _note_address_questions_finished(self) -> None:
-        """地址提問結束。案情摘要要等下一輪報警人發言才進模型。"""
+        """地址提問結束。案情摘要要等下一輪報案人發言才進模型。"""
         self._address_done_caller_count = self._caller_turn_count()
 
     def _summary_for_classifier(self) -> str:
@@ -2830,13 +2830,13 @@ class SopEngine119:
         return "" if raw_summary is None else str(raw_summary).strip()
 
     def _classifier_input(self, caller_text: str) -> str:
-        """進模型前把當前案情摘要接在報案人文本後面；摘要為空也讀取。"""
+        """進模型前把當前案情摘要接在報案人文字後面；摘要為空也讀取。"""
         caller = (caller_text or "").strip()
         return f"{caller}{self._summary_for_classifier()}"
 
     def _do_main_classify(self, text: str):
         """
-        調用主分類器，返回 (main_category, confidence, margin)。
+        呼叫主分類器，回傳 (main_category, confidence, margin)。
 
         margin = 主類別 top1−top2 機率差；無 all_probs 時為 None。
         關鍵詞備援命中回傳 margin=1.0（確定），純預設回傳 0.0（不確定，將觸發追問）。
@@ -2858,7 +2858,7 @@ class SopEngine119:
                 return result["main_category"], result["main_conf"], margin
             except Exception as e:
                 self._debug_print("main_clf_error", e)
-        # 無分類器時回退：依關鍵詞粗略判斷（較短/較泛的「救」須放在緊急救援之後）
+        # 無分類器時退回：依關鍵詞粗略判斷（較短/較泛的「救」須放在緊急救援之後）
         if any(kw in text for kw in ("火", "火災", "著火", "燒")):
             return "火警", 0.9, 1.0
         if any(
@@ -2964,7 +2964,7 @@ class SopEngine119:
         self._notify_case_update()
 
     def _maybe_reclassify_main(self) -> None:
-        """進細類前每輪用全部報警人話重跑主分類；改變則遷移並拋 MainCategorySwitched。"""
+        """進細類前每輪用全部報案人話重跑主分類；改變則遷移並拋 MainCategorySwitched。"""
         if not self._main_reclassify_enabled:
             return
         current = self.case.main_category
@@ -2987,7 +2987,7 @@ class SopEngine119:
         self, text: str, *, from_main: Optional[str] = None
     ) -> Optional[str]:
         """
-        E1：文本命中「明確救護」高貼合關鍵詞時回傳其子類名，否則 None。
+        E1：文字命中「明確救護」高貼合關鍵詞時回傳其子類名，否則 None。
 
         治安模糊的子類（AMBIGUOUS_RESCUE_SUBCATS，如打架受傷）不在此直接轉救護，
         改交 E2 追問釐清後再定。
@@ -3010,7 +3010,7 @@ class SopEngine119:
 
     def _route_other_from_clarify(self, answer: str) -> Optional[str]:
         """
-        E2：依追問答案 + 全對話文本判斷「其他案類」應改派的主類別。
+        E2：依追問答案 + 全對話文字判斷「其他案類」應改派的主類別。
 
         不重跑主 BERT（吞藥那通重問+重跑仍固執誤判）。改以關鍵詞判讀：
         救護 > 火警 > 緊急救援，皆無訊號則回 None（維持其他案類、轉人工）。
@@ -3214,7 +3214,7 @@ class SopEngine119:
         return None, None, None, None
 
     def _refresh_fire_subtype_from_bert(self) -> None:
-        """拼接全部報案人文本，BERT 次案類置信度 > 0.5 時填入垂片代碼。"""
+        """拼接全部報案人文字，BERT 次案類信心值 > 0.5 時填入垂片代碼。"""
         from fire_tab_map_119 import (
             FIRE_BERT_CONF_THRESHOLD,
             apply_bert_subtype_to_case,
@@ -3282,7 +3282,7 @@ class SopEngine119:
         self._notify_case_update()
 
     def _refresh_disaster_subtype_from_bert(self) -> None:
-        """拼接全部報案人文本，置信度與 margin 夠才寫入災害子類。
+        """拼接全部報案人文字，信心值與 margin 夠才寫入災害子類。
 
         門檻跟火警填碼一樣。子類只記錄、並決定要不要問火花，不換題、不清欄。
         不夠有把握就維持原樣（判不出來的追問見 handlers/災害通用.py）。
@@ -3347,7 +3347,7 @@ class SopEngine119:
         """
         子類鎖定後每輪重跑分類器。
         若本輪 P(新) > P(當前) 則切類並遷移 SOP。
-        返回 (old, new) 表示已切換；否則 None。
+        回傳 (old, new) 表示已切換；否則 None。
         """
         if not self._sub_reclassify_enabled:
             return None
@@ -3892,7 +3892,7 @@ class SopEngine119:
         return "｜".join(parts)
 
     def _mark_address_failure(self, reason: str) -> None:
-        """发布地址错误标签，并让案件继续后续流程。"""
+        """發佈地址錯誤標籤，並讓案件繼續後續流程。"""
         if self._pole_address:
             self._mark_pole_address()
             return
@@ -3938,7 +3938,7 @@ class SopEngine119:
         return spoken
 
     def _reset_location_for_correction(self) -> None:
-        """清除旧地点，避免完整重报被 merge_address 保留为旧值。"""
+        """清除舊地點，避免完整重報被 merge_address 保留為舊值。"""
         with self._case_lock:
             self.case.address = None
             self.case.address_confirmed = None
@@ -4114,7 +4114,7 @@ class SopEngine119:
         子號「之十二」掉了、樓層糊成「十二三樓」；追問「51號之幾」答「之十二」
         也沒被併回。此處用追問到的子號當**權威切點**：門牌補上「之十二」、樓層
         去掉子號前綴還原成「三樓」。保留中文數字（「十二」帶天然斷點，轉阿拉伯
-        反而更難切；見用戶界線）。
+        反而更難切；見使用者界線）。
         """
         m = re.search(
             r"[零〇一二三四五六七八九十百千兩\d]+", (answer or "").replace("之", "")
@@ -4494,7 +4494,7 @@ class SopEngine119:
     def _resolve_section_ambiguous(self, suggested: Optional[str]) -> bool:
         """未提及段別：不盲信 addrCheck 的「最接近」，改以「哪個段真的有此門牌」判定。
 
-        B 流程（2026-09-15 用戶定，暫定；見 memory address-section-resolution-choice）：
+        B 流程（2026-09-15 使用者定，暫定；見 memory address-section-resolution-choice）：
           1. 只查路名 → 取段清單（帶號查只回單一猜測、不列段）。
           2. 逐段查「路+段+號」→ 收集實際存在的段。
           3. 唯一 → 覆誦確認後採用；多段 → 問哪一段；零/取不到 → 回 False 交原流程。
@@ -4571,7 +4571,7 @@ class SopEngine119:
         """讓 LLM 讀**整段對話**重新判讀地址；回傳是否採用了新地址。
 
         規則抽取只看單輪，分多次補述的巷弄、口誤更正、STT 音近錯字都接不住。
-        離線評測 14 通真實通話：規則命中 5、LLM 命中 13——錯的那幾通全是
+        離線評估 14 通真實通話：規則命中 5、LLM 命中 13——錯的那幾通全是
         「國光路11號（缺31巷）」「橫科路31號（缺351巷）」這類漏掉補述的。
 
         LLM 不直接定案：輸出一律送 addrCheck，通過才採用，之後還要覆誦確認。
@@ -4707,7 +4707,7 @@ class SopEngine119:
         在 House 層全數查無、在自動層全數命中並直接回門牌：
             板橋國小  House → 查無「國小」      Auto → 文化路一段23號
             南山高中  House → 是否為南山路？    Auto → 中和區南山高中
-        查無時回退 address，讓門牌流程的 hint 導向去處理。
+        查無時退回 address，讓門牌流程的 hint 導向去處理。
 
         ⚠️ 純區名／縣市名不送——自動層會硬配地標（五股區→五股區公所、
         新北市→樹林區肉品市場）且回 valid。
@@ -4911,7 +4911,7 @@ class SopEngine119:
         return place
 
     def _clear_unconfirmed_landmark_components(self) -> None:
-        """清掉未確認地標模糊比對誤帶進來的門牌組件。
+        """清掉未確認地標模糊比對誤帶進來的門牌元件。
 
         純地標查詢不會有報案人自己給的路名／門牌，road/number 只可能來自
         addrCheck 硬配的地標 resolved 地址（南機場夜市→中華路二段301巷）。
@@ -4927,10 +4927,10 @@ class SopEngine119:
         allow_component_reasks: bool,
     ) -> tuple[bool, str, bool]:
         """
-        完成并校验当前地点。
+        完成並校驗當前地點。
 
-        返回 (成功, 原因, 是否允许完整重报一次)。组件补问本身最多两次，
-        用尽后不再额外重报；外部名单/API 校验失败可完整重报一次。
+        回傳 (成功, 原因, 是否允許完整重報一次)。元件補問本身最多兩次，
+        用盡後不再額外重報；外部名單/API 校驗失敗可完整重報一次。
         """
         # 判型不受街路映射影響（看的是路/號/區的結構），所以先判型；
         # 門牌型態的街路映射延後到 addrCheck 查無才套用。
@@ -5485,7 +5485,7 @@ class SopEngine119:
             finally:
                 self._clear_turn_llm_prefetch()
 
-        self._mark_address_failure("報警人未能明確確認地址")
+        self._mark_address_failure("報案人未能明確確認地址")
         return
 
     # ── 救護 handler ──────────────────────────────────────────────────────────
@@ -5514,7 +5514,7 @@ class SopEngine119:
                 return
 
             # ════════════════════════════════════════════════════════
-            # 此時：收集所有輪報警人文本 → 關鍵詞直判 / 次分類器
+            # 此時：收集所有輪報案人文字 → 關鍵詞直判 / 次分類器
             # ════════════════════════════════════════════════════════
             # 判得出次案類就不追問（承辦問卷反映已經講過症狀還被重複問）；
             # 判不出來才依序問 EMS_SUB_REASK_QUESTIONS 兩句，每問一句重判一次，
@@ -5926,13 +5926,13 @@ class SopEngine119:
 # ─── CLI 快速測試入口 ─────────────────────────────────────────────────────────
 
 def _cli_main():
-    """CLI 快速測試（不加載 GPU 模型，僅測試對話流程）。"""
+    """CLI 快速測試（不載入 GPU 模型，僅測試對話流程）。"""
     import argparse, json as _json
 
     parser = argparse.ArgumentParser(description="119 SOP 引擎 CLI 測試")
-    parser.add_argument("--no-main-clf", action="store_true", help="不加載主分類器")
-    parser.add_argument("--no-sub-clf",  action="store_true", help="不加載子分類器")
-    parser.add_argument("--no-llm",      action="store_true", help="不加載 LLM")
+    parser.add_argument("--no-main-clf", action="store_true", help="不載入主分類器")
+    parser.add_argument("--no-sub-clf",  action="store_true", help="不載入子分類器")
+    parser.add_argument("--no-llm",      action="store_true", help="不載入 LLM")
     parser.add_argument("--debug",       action="store_true", help="印出 LLM 輸入輸出")
     args = parser.parse_args()
 
@@ -5946,24 +5946,24 @@ def _cli_main():
             sys.path.insert(0, os.path.dirname(__file__))
             from inference_pipeline import HierarchicalClassifier
             main_clf = HierarchicalClassifier()
-            print("[INFO] 主分類器已加載")
+            print("[INFO] 主分類器已載入")
         except Exception as e:
-            print(f"[WARN] 主分類器加載失敗（跳過）: {e}")
+            print(f"[WARN] 主分類器載入失敗（跳過）: {e}")
 
     if not args.no_sub_clf:
         try:
             from classifier_with_llm import build_classifiers
             sub_clf = build_classifiers(enable_llm=False)
-            print("[INFO] 子分類器已加載")
+            print("[INFO] 子分類器已載入")
         except Exception as e:
-            print(f"[WARN] 子分類器加載失敗（跳過）: {e}")
+            print(f"[WARN] 子分類器載入失敗（跳過）: {e}")
 
     if not args.no_llm:
         try:
             llm = LLMExtractor119()
-            print(f"[INFO] LLM 已加載（backend={llm.backend}）")
+            print(f"[INFO] LLM 已載入（backend={llm.backend}）")
         except Exception as e:
-            print(f"[WARN] LLM 加載失敗（跳過）: {e}")
+            print(f"[WARN] LLM 載入失敗（跳過）: {e}")
 
     engine = SopEngine119(
         io=CliDialogueIO(),

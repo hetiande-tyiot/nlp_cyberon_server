@@ -13,18 +13,18 @@ from subcategory_keywords_119 import RESCUE_SUBCATEGORY_KEYWORDS
 
 
 def format_qa_for_llm(question: str, answer: str) -> str:
-    """將本輪受理員問題與報警人回答打包，供 LLM 抽取短答（是/对/没有）。"""
+    """將本輪受理員問題與報案人回答打包，供 LLM 抽取短答（是/對/沒有）。"""
     q = (question or "").strip()
     a = (answer or "").strip()
     if q:
-        return f"受理員問題：{q}\n報警人回答：{a}"
+        return f"受理員問題：{q}\n報案人回答：{a}"
     return a
 
 
 def parse_yes_no(text: str) -> Optional[bool]:
     """
     規則判斷是/否（LLM 備援）。
-    適用短答：是、是的、对、對、沒錯、不是、不對 等。
+    適用短答：是、是的、對、對、沒錯、不是、不對 等。
     """
     s = (text or "").strip()
     if not s:
@@ -44,7 +44,7 @@ def parse_yes_no(text: str) -> Optional[bool]:
     if len(s) <= 8:
         if any(s.startswith(x) for x in ("是", "對", "对", "嗯", "好", "有")) and "不" not in s:
             return True
-    # 「是，清醒」「对，有呼吸」等
+    # 「是，清醒」「對，有呼吸」等
     if re.search(r"^(?:是|對|对|有)[，,]?\s*\S+", s) and "不" not in s[:3]:
         return True
     return None
@@ -52,9 +52,9 @@ def parse_yes_no(text: str) -> Optional[bool]:
 
 def parse_yes_no_for_question(question: str, answer: str) -> Optional[bool]:
     """
-    結合本輪受理員問題語義，從報警人回答（可為長句）判斷是/否。
+    結合本輪受理員問題語義，從報案人回答（可為長句）判斷是/否。
 
-    報警人常見模式：先描述病情，句末再補「是，清醒」「有，還在呼吸」。
+    報案人常見模式：先描述病情，句末再補「是，清醒」「有，還在呼吸」。
     注意：合問（意識+呼吸）時勿用此函式同時填兩個欄位，應改用 parse_vital_slot。
     """
     q = (question or "").strip()
@@ -128,7 +128,7 @@ def _has_negated_core(text: str, cores: tuple) -> bool:
 
 
 def _has_unnegated_token(text: str, tokens: tuple) -> bool:
-    """文本是否含未被否定前綴修飾的 token。"""
+    """文字是否含未被否定前綴修飾的 token。"""
     s = text or ""
     neg_tails = ("沒有", "没有", "無", "无", "不", "沒", "没", "不是")
     for token in tokens:
@@ -216,7 +216,7 @@ def parse_vital_slot(
 
 def extract_vital_signs_hint(text: str) -> dict:
     """
-    規則備援：從報警人原話抽取生命征象（不依賴受理員問題）。
+    規則備援：從報案人原話抽取生命征象（不依賴受理員問題）。
 
     適用首輪長答已說明「意識清醒」「有呼吸」等，後續應對應跳過。
     """
@@ -239,7 +239,7 @@ _CN_DIGIT = {
 
 def extract_pregnancy_info_hint(text: str) -> dict:
     """
-    規則備援：從報警人原話抽取孕婦急產相關欄位。
+    規則備援：從報案人原話抽取孕婦急產相關欄位。
 
     適用長答一次帶多項，如：
     「39歲，第一胎，39週，預產期5月6日，單胞胎，產檢都正常」
@@ -351,7 +351,7 @@ _THIRD_PARTY_FEMALE_RE = re.compile(
     r"(?:一位|有个|有個|這位|这位|那位|路倒(?:的|了)?|倒(?:在|了)?(?:路(?:边|邊))?)"
     r"(?:的)?\s*(?:女士|小姐|女性|女生|阿姨|婆婆)"
 )
-# 簡化：句中「X先生/女士」且非自称
+# 簡化：句中「X先生/女士」且非自稱
 _HONORIFIC_MALE_RE = re.compile(
     r"(?<![是我叫])"
     r"(?:一位|有个|有個|這位|这位|那位|倒(?:在|了)?)\s*"
@@ -390,8 +390,8 @@ _CN_NUM = {"一": 1, "两": 2, "兩": 2, "三": 3, "四": 4, "五": 5,
 
 def infer_patient_gender_from_honorific(text: str) -> Optional[str]:
     """
-    從報警人原話推斷患者性別（第三人称称谓）。
-    「我是先生」等报案人自称不推断 patient_gender。
+    從報案人原話推斷患者性別（第三人稱稱謂）。
+    「我是先生」等報案人自稱不推斷 patient_gender。
     """
     s = (text or "").strip()
     if not s:
@@ -414,7 +414,7 @@ def infer_patient_gender_from_honorific(text: str) -> Optional[str]:
 
 
 def infer_caller_is_patient(text: str) -> Optional[bool]:
-    """推断报案人是否即患者。不确定返回 None。"""
+    """推斷報案人是否即患者。不確定回傳 None。"""
     s = (text or "").strip()
     if not s:
         return None
@@ -426,7 +426,7 @@ def infer_caller_is_patient(text: str) -> Optional[bool]:
 
 
 def parse_patient_count(value: Optional[str]) -> Optional[int]:
-    """将 patient_count 字符串解析为整数。"""
+    """將 patient_count 字串解析為整數。"""
     if not value:
         return None
     s = str(value).strip()
@@ -468,7 +468,7 @@ def rescue_level(patient_count: Optional[str]) -> int:
 
 def extract_patient_info_hint(text: str) -> dict:
     """
-    規則備援（僅在 LLM 不可用時使用）：從報警人原話抽取患者性別/年齡/事件/現況。
+    規則備援（僅在 LLM 不可用時使用）：從報案人原話抽取患者性別/年齡/事件/現況。
     正常流程以 LLM 跨欄位抽取為準，不應依賴本函式寫入業務欄位。
     """
     s = (text or "").strip()
@@ -547,7 +547,7 @@ _STREET_SUFFIXES: Tuple[str, ...] = ("路", "街", "巷", "段", "大道", "道"
 
 
 def _mentions_outdoor_landmark(s: str) -> bool:
-    """文本是否提到露天地標（且不是路名的一部分，如公園路/市場路）。"""
+    """文字是否提到露天地標（且不是路名的一部分，如公園路/市場路）。"""
     for kw in OUTDOOR_LANDMARK_NO_FLOOR_KEYWORDS:
         idx = s.find(kw)
         while idx != -1:
@@ -559,7 +559,7 @@ def _mentions_outdoor_landmark(s: str) -> bool:
 
 
 def address_ask_should_include_floor(text: str) -> bool:
-    """是否應在地址詢問中附带「幾樓」。"""
+    """是否應在地址詢問中附帶「幾樓」。"""
     s = (text or "").strip()
     if not s:
         return True
@@ -1260,7 +1260,7 @@ def build_intersection_address(
     road1: Optional[str],
     road2: Optional[str],
 ) -> Optional[str]:
-    """将交叉路口组件组成统一显示地址。"""
+    """將交叉路口元件組成統一顯示地址。"""
     if not road1 or not road2:
         return None
     prefix = district or ""
@@ -1272,7 +1272,7 @@ def build_highway_address(
     direction: Optional[str],
     kilometer: Optional[str],
 ) -> Optional[str]:
-    """将完整高速公路组件组成统一显示地址。"""
+    """將完整高速公路元件組成統一顯示地址。"""
     if not name or not direction or not kilometer:
         return None
     km = re.sub(r"\s*(?:公里處|公里|K|k)\s*$", "", str(kilometer)).strip()
@@ -1331,7 +1331,7 @@ def classify_location_type(
     mrt_names: Optional[List[str]] = None,
     landmark_names: Optional[List[str]] = None,
 ) -> Optional[str]:
-    """以确定性规则判断地点类别，供 LLM 结果校正与无模型备援。"""
+    """以確定性規則判斷地點類別，供 LLM 結果校正與無模型備援。"""
     s = re.sub(r"\s+", "", location or "")
     if not s:
         return None
@@ -1443,7 +1443,7 @@ def is_house_number_only(addr: str) -> bool:
 
 def merge_address(current: Optional[str], new: Optional[str]) -> Optional[str]:
     """
-    合併兩段地址。確認環節報警人常只補門牌/弄，省略區名。
+    合併兩段地址。確認環節報案人常只補門牌/弄，省略區名。
 
     例：中和區連城路347巷附近 + 連城路347巷1弄2號附近
         → 中和區連城路347巷1弄2號附近
@@ -1559,7 +1559,7 @@ def looks_like_address_response(text: str) -> bool:
 
 def extract_address_hint(text: str) -> Optional[str]:
     """
-    從報警人原話中規則抽取地址片段。
+    從報案人原話中規則抽取地址片段。
 
     適用：「地址在土城區裕民路142號」「我在永和區永平路148號」等口語表達。
     LLM 抽取失敗時作為備援，確保第一輪已含地址時可跳過地址詢問。
@@ -1664,7 +1664,7 @@ def _looks_like_address(t: str) -> bool:
 # 「是是是」，case 只存到 "0922338"（7 碼）就收工。號碼長度從來沒被檢查過，
 # 殘缺號碼照樣覆誦、照樣寫進派遣紀錄——回撥不到人。
 
-# 市話：區號 → 區號後的用戶號碼碼數（總長 = 區號長 + 用戶號碼長）
+# 市話：區號 → 區號後的使用者號碼碼數（總長 = 區號長 + 使用者號碼長）
 # 119 在新北，絕大多數是 02（總長 10 碼）；其餘列表供跨區報案使用。
 _AREA_CODE_SUBSCRIBER_LEN = {
     "02": 8,                                        # 台北／新北／基隆 → 10 碼
@@ -1837,7 +1837,7 @@ def validate_phone_number(raw: Optional[str]) -> tuple[str, Optional[bool], Opti
     - 無效     → (digits, False, 原因)
 
     規則（依使用者 2026-09-16 確認）：
-      手機 09 開頭共 10 碼；市話 區號 + 用戶號碼（新北 02 + 8 碼 = 10 碼）。
+      手機 09 開頭共 10 碼；市話 區號 + 使用者號碼（新北 02 + 8 碼 = 10 碼）。
     """
     digits = normalize_phone_digits(raw)
     if not digits:

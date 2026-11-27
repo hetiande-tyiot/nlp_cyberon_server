@@ -15,7 +15,7 @@ LLMExtractor119
   .extract_address_components(caller_text, current_address) -> dict
       逐輪抽取門牌地址的區、路、號元件。
   .extract_confirmation(question, caller_text, current_address) -> dict
-      判斷報警人是否確認地址，或提供新地址/補充。
+      判斷報案人是否確認地址，或提供新地址/補充。
   .extract_patient_info(question, caller_text) -> dict
       抽取患者性別/年齡/事件/現況（單輪問答上下文）。
   .extract_general_fields(caller_text) -> dict
@@ -27,7 +27,7 @@ LLMExtractor119
   .check_fire_trigger_scenarios(caller_text, already_triggered) -> list[int]
       火警觸發情境 2–14。
   .extract_summary_confirmation(question, caller_text) -> bool | None
-      判斷報警人是否確認案情摘要。
+      判斷報案人是否確認案情摘要。
   .remap_sop_fields_for_subcategory(old_sub, new_sub, filled, new_slots) -> dict
       切子類時從舊 SOP 要素抽取新子類相關要素。
   .generate_summary(transcript_texts, filled_fields) -> str
@@ -75,38 +75,38 @@ from fire_tab_map_119 import (
     normalize_fire_field,
 )
 
-# ─── 常量 ─────────────────────────────────────────────────────────────────────
+# ─── 常數 ─────────────────────────────────────────────────────────────────────
 
 DEFAULT_MODEL_PATH = (
-    "/root/autodl-tmp/models/TW-119-Model/TW-119-Model.gguf"
+    "models/TW-119-Model/TW-119-Model.gguf"
 )
 DEFAULT_VLLM_BASE_URL = "http://127.0.0.1:8000/v1"
 
 # ── System Prompt：抽取任務 ───────────────────────────────────────────────────
 _EXTRACT_SYSTEM_PROMPT = (
     "你是119報案受理系統的資訊抽取器。"
-    "只能依據【文本】抽取，嚴禁常識推斷或編造。"
-    "【文本】常為「受理員問題」+「報警人回答」；"
+    "只能依據【文字】抽取，嚴禁常識推斷或編造。"
+    "【文字】常為「受理員問題」+「報案人回答」；"
     "必須結合問題語義理解回答，尤其句末的「是/有/沒有」等短答。"
-    "報警人可先描述病情再在句末回答問題（如「…是，清醒」），不得忽略。"
+    "報案人可先描述病情再在句末回答問題（如「…是，清醒」），不得忽略。"
     "只輸出一個 JSON 物件，禁止輸出解釋、markdown、多餘文字或思考過程。"
     "禁止輸出 <think> 等思考標記。"
     "你的輸出第一個字元必須是 {，最後一個字元必須是 }。"
 )
 
-# ── 全局強約束尾部（附加於每個 rules 末尾）─────────────────────────────────
+# ── 全域強約束尾部（附加於每個 rules 末尾）─────────────────────────────────
 _STRICT_TAIL = (
-    "\n\n【全局強約束（必須遵守）】\n"
-    "- 你只能依據【文本】抽取，嚴禁常識推斷/聯想/補充\n"
-    "- 相關性判定優先：若【文本】未明確涉及該欄位，必須輸出 null；"
+    "\n\n【全域強約束（必須遵守）】\n"
+    "- 你只能依據【文字】抽取，嚴禁常識推斷/聯想/補充\n"
+    "- 相關性判定優先：若【文字】未明確涉及該欄位，必須輸出 null；"
     "寧可少填，不要亂填\n"
-    "- 若【文本】包含「受理員問題」和「報警人回答」，"
-    "欄位值必須來自報警人回答對該問題的語義回覆；問題只作為理解上下文\n"
+    "- 若【文字】包含「受理員問題」和「報案人回答」，"
+    "欄位值必須來自報案人回答對該問題的語義回覆；問題只作為理解上下文\n"
     "- 對「沒有/沒有了/不知道」等簡短否定，需結合問題判斷其否定的欄位，"
     "輸出該欄位的明確否定狀態（false），不要只輸出「沒有」\n"
-    "- 嚴禁照抄任何問題/選項/提示語；只允許使用【文本】裡的原始資訊\n"
+    "- 嚴禁照抄任何問題/選項/提示語；只允許使用【文字】裡的原始資訊\n"
     "- 對 string 欄位：只輸出最短關鍵資訊（建議 ≤ 40 字），不得整段複述\n"
-    "- 對 true/false 欄位：只有【文本】明確表達肯定/否定才輸出 true/false；"
+    "- 對 true/false 欄位：只有【文字】明確表達肯定/否定才輸出 true/false；"
     "不確定/未提及 → null\n"
     "- 必須輸出 schema 中的所有 key（值為 null 也要輸出）\n"
     "- 輸出必須為單行 JSON，禁止換行或縮排\n"
@@ -114,9 +114,9 @@ _STRICT_TAIL = (
 
 # 是/否確認類抽取（地址確認、摘要確認、生命征象）使用較寬鬆尾部
 _STRICT_TAIL_YESNO = (
-    "\n\n【全局強約束（是/否確認）】\n"
-    "- 【文本】=「受理員問題」+「報警人回答」，必須結合問題語義判斷\n"
-    "- 報警人常先描述病情/經過，句末再回答「是，清醒」「有，還在呼吸」；"
+    "\n\n【全域強約束（是/否確認）】\n"
+    "- 【文字】=「受理員問題」+「報案人回答」，必須結合問題語義判斷\n"
+    "- 報案人常先描述病情/經過，句末再回答「是，清醒」「有，還在呼吸」；"
     "不得因前半段病情描述就輸出 null\n"
     "- 只要回答中任何位置明確回答了該問題，就輸出 true/false\n"
     "- 短答「是/是的/对/有」→ true；「不是/沒有/沒」→ false\n"
@@ -128,18 +128,18 @@ _STRICT_TAIL_YESNO = (
 # ── System Prompt：摘要任務 ───────────────────────────────────────────────────
 _SUMMARY_SYSTEM_PROMPT = (
     "你是119報案受理系統的案件摘要生成器。"
-    "你的任務是根據報警人的原話和已確認的SOP欄位，生成一段簡潔、客觀的中文案情摘要。\n"
+    "你的任務是根據報案人的原話和已確認的SOP欄位，生成一段簡潔、客觀的中文案情摘要。\n"
     "【核心原則】摘要必須且只能反映以下兩個來源中明確出現的事實：\n"
-    "①報警人原話；②已確認欄位的正向內容。\n"
+    "①報案人原話；②已確認欄位的正向內容。\n"
     "嚴禁根據案件類型標籤、常識、推斷或任何輸入以外的資訊補充任何細節。\n"
     "【地址】只有原話或欄位中明確出現地址時才可提及；嚴禁憑推斷填入任何地點。\n"
-    "【傷情與救護】只有在報警人原話或欄位中存在明確的傷情描述或救護需求時，才可提及；\n"
+    "【傷情與救護】只有在報案人原話或欄位中存在明確的傷情描述或救護需求時，才可提及；\n"
     "否則嚴禁出現「受傷」「傷情」「需送醫」「需救護」等字眼。\n"
     "【格式】只輸出一段中文摘要正文；"
     "禁止輸出思考過程、<think>、標題、JSON、Markdown 或英文解釋。\n"
-    "【個人資訊】不要輸出報警人姓名、電話號碼；"
+    "【個人資訊】不要輸出報案人姓名、電話號碼；"
     "嚴禁根據語氣推斷性別，嚴禁生成先生、小姐、女士等性別稱謂。\n"
-    "摘要主語應直接描述案件事實，不要以報警人稱謂開頭。"
+    "摘要主語應直接描述案件事實，不要以報案人稱謂開頭。"
 )
 
 # ── System Prompt：AI 初報分析報告 ─────────────────────────────────────────────
@@ -147,7 +147,7 @@ _REPORT_SYSTEM_PROMPT = (
     "你是119報案受理系統的初報分析報告撰寫器。"
     "只能依據通話記錄與已抽取欄位撰寫，嚴禁編造。\n"
     "【重點欄位】事發地址、案件類別（主類/子類）、案情摘要。\n"
-    "【語氣】参照消防/救護調度初報，客觀、簡潔、可執行。"
+    "【語氣】參照消防/救護調度初報，客觀、簡潔、可執行。"
 )
 
 REPORT_HEADER = "報告：(初報)"
@@ -223,7 +223,7 @@ def _is_valid_summary(s: str) -> bool:
 
 
 def format_transcript_for_report(transcript: List[Dict[str, str]]) -> str:
-    """將通話記錄格式化為報告輸入文本。"""
+    """將通話記錄格式化為報告輸入文字。"""
     lines: List[str] = []
     for turn in transcript or []:
         role = turn.get("role")
@@ -233,7 +233,7 @@ def format_transcript_for_report(transcript: List[Dict[str, str]]) -> str:
         if role == "assistant":
             lines.append(f"受理員：{text}")
         elif role == "caller":
-            lines.append(f"報警人：{text}")
+            lines.append(f"報案人：{text}")
     return "\n".join(lines) if lines else "（無通話記錄）"
 
 
@@ -490,7 +490,7 @@ def _coerce_bool(val: Any) -> Optional[bool]:
 
 
 def _clean_str(val: Any) -> Optional[str]:
-    """清理字串值，空字串/None 統一返回 None。"""
+    """清理字串值，空字串/None 統一回傳 None。"""
     if val is None:
         return None
     s = str(val).strip()
@@ -512,7 +512,7 @@ _GROUP_POOL_SIZE = int(os.environ.get("LLM_GROUP_POOL_SIZE", "32"))
 # 每組都慢 3-5 倍，牆鐘一模一樣——GPU 在 batch=1 就已飽和，組間並行
 # 換不到任何時間，只是把等待從「排隊」搬到「一起變慢」。
 # 組間並行改由 LLMExtractor119._group_parallel_enabled 決定：
-# vLLM 默认打开；LLM_GROUP_PARALLEL=0 关闭，=1 对 llama-server 也打开。
+# vLLM 預設打開；LLM_GROUP_PARALLEL=0 關閉，=1 對 llama-server 也打開。
 _group_pool: Optional[ThreadPoolExecutor] = None
 _group_pool_lock = Lock()
 
@@ -541,7 +541,7 @@ def _get_group_pool() -> ThreadPoolExecutor:
 # vehicle_occupant_count、road_type、outdoor_fire_type、affected_targets）已不再抽取，
 # 欄位本身保留在 CaseInfo119，是否刪除另行討論。
 _FIRE_RULES_HEADER = (
-    "【火災欄位】只依報警人本輪實際回答抽取；可同時填多欄；"
+    "【火災欄位】只依報案人本輪實際回答抽取；可同時填多欄；"
     "未提及 → null，不得從受理員問題複製答案。代碼欄可填整數代碼或中文標籤。"
     "文字欄的「參考」只是常見說法，不是選擇題：回答符合某個參考說法就用那個說法；"
     "不符合但和這一欄有關，就用報案人的話簡短記下。"
@@ -894,7 +894,7 @@ class LLMExtractor119:
         *,
         ensure_v1: bool = False,
     ) -> None:
-        """外部服务客户端。不探测服务是否在听。"""
+        """外部服務客戶端。不探測服務是否在聽。"""
         try:
             import httpx
         except ImportError as e:
@@ -955,7 +955,7 @@ class LLMExtractor119:
         *,
         assistant_prefix: str = "",
     ) -> str:
-        """調用 LLM 並返回清理後輸出。"""
+        """呼叫 LLM 並回傳清理後輸出。"""
         stop = stop or ["<|im_end|>", "<|endoftext|>"]
         # op = 語意層方法名（extract_address / classify_fire_route…）。
         # 不能只取 _getframe(1)：多數抽取都經由 extract_slots 這層內部共用
@@ -1050,14 +1050,14 @@ class LLMExtractor119:
         return op
 
     def _group_parallel_enabled(self) -> bool:
-        """vLLM 默认并行各组抽取。LLM_GROUP_PARALLEL=0 关闭，=1 强制打开。"""
+        """vLLM 預設並行各組抽取。LLM_GROUP_PARALLEL=0 關閉，=1 強制打開。"""
         raw = os.environ.get("LLM_GROUP_PARALLEL")
         if raw is None:
             return self.backend == "vllm"
         return raw != "0"
 
     def _vllm_prefill(self, assistant_prefix: str) -> str:
-        """思考块交给 chat template 关掉。JSON 抽取只留下开头的 {。"""
+        """思考塊交給 chat template 關掉。JSON 抽取只留下開頭的 {。"""
         text = assistant_prefix or ""
         text = re.sub(
             re.escape(_THINK_OPEN) + r".*?" + re.escape(_THINK_CLOSE),
@@ -1076,7 +1076,7 @@ class LLMExtractor119:
         *,
         assistant_prefix: str = "",
     ) -> str:
-        """打 vLLM /v1/chat/completions。enable_thinking 必须放在 chat_template_kwargs。"""
+        """打 vLLM /v1/chat/completions。enable_thinking 必須放在 chat_template_kwargs。"""
         payload_messages = []
         for message in messages:
             content = message.get("content") or ""
@@ -1162,20 +1162,20 @@ class LLMExtractor119:
 
         參數
         ----
-        text     : 報警人輸入文本
+        text     : 報案人輸入文字
         schema   : {"slot_name": "string|null" | "true|false|null"}
         rules    : 每個欄位的抽取規則（自由文字）
         question : 本輪受理員問題；與 text 一併打包為 Q&A 上下文
-        strict_tail : 自訂全局尾部；預設 _STRICT_TAIL
+        strict_tail : 自訂全域尾部；預設 _STRICT_TAIL
         max_tokens  : 生成上限；大 schema 需 ≥512，避免 JSON 截斷
 
-        返回
+        回傳
         ----
-        解析後的 dict，解析失敗返回空 dict {}
+        解析後的 dict，解析失敗回傳空 dict {}
         """
         text = text[: self._MAX_TEXT_CHARS]
 
-        # 問答上下文包裝（本輪問題 + 報警人回答）
+        # 問答上下文包裝（本輪問題 + 報案人回答）
         context_text = format_qa_for_llm(question, text) if question else text
 
         tail = strict_tail if strict_tail is not None else _STRICT_TAIL
@@ -1185,11 +1185,11 @@ class LLMExtractor119:
         schema_str   = "{" + schema_items + "}"
 
         user_content = (
-            f"請從【文本】中抽取欄位，只輸出一個 JSON。\n\n"
+            f"請從【文字】中抽取欄位，只輸出一個 JSON。\n\n"
             f"【欄位規則】\n{rules.strip()}"
             f"{tail}\n"
             f"JSON Schema（必須完全一致）：{schema_str}\n\n"
-            f"【文本】：\n{context_text}"
+            f"【文字】：\n{context_text}"
         )
 
         messages = [
@@ -1217,11 +1217,11 @@ class LLMExtractor119:
         include_floor: bool = True,
     ) -> Dict[str, Optional[str]]:
         """
-        從報警人文本中抽取完整事發地址（含樓層）。
+        從報案人文字中抽取完整事發地址（含樓層）。
 
         use_question=False 時僅依原文抽取（適合第一輪混合陳述）。
         include_floor=False 時問題上下文不含樓層追問（車禍/路倒等戶外場景）。
-        返回 {"address": str|None}
+        回傳 {"address": str|None}
         """
         schema = {"address": "string|null"}
         rules = (
@@ -1261,13 +1261,13 @@ class LLMExtractor119:
         「28號28巷」是口誤更正還是兩段資訊；本方法吃全部報案人發話，
         跟 `generate_summary` 一樣有完整脈絡。
 
-        119 是分秒必爭的案件，prompt 的優先級明確寫入：
+        119 是分秒必爭的案件，prompt 的優先順序明確寫入：
         **能定案就定案，只有真的不確定才回報 need_ask**，
         不要為了求全而多問。
 
         參數
         ----
-        caller_texts    : 報警人各輪發言（依序）
+        caller_texts    : 報案人各輪發言（依序）
         current_address : 目前流程已組出的地址（供對照，可為 None）
         api_hint        : addrCheck 最近一次的提示（含鄰近門牌等線索）
 
@@ -1354,14 +1354,14 @@ class LLMExtractor119:
         rules = (
             f"目前已累積地址：{current_address or '無'}。此內容只供理解上下文，"
             "不可複製成本輪答案。\n"
-            "- 每個欄位只可填報警人本輪明確說出的內容，未提及必須為 null。\n"
+            "- 每個欄位只可填報案人本輪明確說出的內容，未提及必須為 null。\n"
             "- address：本輪說出的純地址片段，可不完整；不得混入問題、確認語或案情。\n"
             "- address_district：行政區，例如「板橋區」。\n"
             "- address_road：道路名稱，包含段、巷、弄，例如「文化路二段」、"
             "「中央路133巷1弄」；不得包含門牌號。\n"
             "- address_number：門牌號，例如「32號」「100之2號」；"
             "不得把路段、巷或弄的數字當門牌。\n"
-            "- 回答只有「板橋區」「文化路」「32號」时，仍需填入对应元件。"
+            "- 回答只有「板橋區」「文化路」「32號」時，仍需填入對應元件。"
         )
         out = self.extract_slots(
             caller_text,
@@ -1387,9 +1387,9 @@ class LLMExtractor119:
         current_address: str,
     ) -> Dict[str, Any]:
         """
-        判斷報警人是否確認地址，或提供了補充/修正地址。
+        判斷報案人是否確認地址，或提供了補充/修正地址。
 
-        返回
+        回傳
         ----
         {
             "confirmed":   True | False | None,
@@ -1402,7 +1402,7 @@ class LLMExtractor119:
         }
         rules = (
             f"當前已記錄地址：{current_address}\n\n"
-            "- confirmed：判斷報警人是否確認上述地址。\n"
+            "- confirmed：判斷報案人是否確認上述地址。\n"
             "  • 純肯定短答「是/是的/对/對/沒錯」→ true\n"
             "  • 純否定「不是/不對/錯了」→ false\n"
             "  • 「不是，[新地址]」或「不對，改成…」→ confirmed=false，"
@@ -1410,7 +1410,7 @@ class LLMExtractor119:
             "  • 僅補充門牌/弄/號、未明確否認舊址 → confirmed=null\n"
             "  • 長答句末肯定語仍視為 true\n"
             "- new_address：\n"
-            "  • 報警人更正或補充地址時，只輸出純地址片段"
+            "  • 報案人更正或補充地址時，只輸出純地址片段"
             "（路/街/巷/弄/號/樓或地標名）\n"
             "  • 例：「不是，民權街二段87號一樓」→ new_address="
             "「民權街二段87號一樓」（絕對不可含「不是」）\n"
@@ -1515,7 +1515,7 @@ class LLMExtractor119:
 
         傳入問題以提供 Q&A 上下文，幫助模型理解短回答的語義。
 
-        返回 {patient_gender, patient_age, incident_description, current_condition}
+        回傳 {patient_gender, patient_age, incident_description, current_condition}
         """
         schema = {
             "patient_gender":       "string|null",
@@ -1526,8 +1526,8 @@ class LLMExtractor119:
         rules = (
             "- patient_gender：患者性別（男/女）；「男生/男性」→男、「女生/女性」→女；"
             "描述他人時「一位先生/男士」→男、「一位女士/小姐」→女；"
-            "「我是先生/小姐」為報案人稱呼，不得填 patient_gender；文本提及就抽取。\n"
-            "- patient_age：患者年齡；「75歲左右」→「75歲」；文本提及就抽取。\n"
+            "「我是先生/小姐」為報案人稱呼，不得填 patient_gender；文字提及就抽取。\n"
+            "- patient_age：患者年齡；「75歲左右」→「75歲」；文字提及就抽取。\n"
             "- incident_description：事件發生原因/經過/主要病情的最短描述；"
             "**不論本輪問題為何**，回答中描述事件或症狀經過就抽取。\n"
             "  例：「昨天做大腸鏡檢查，今天大便出血」→「大腸鏡檢查後便血」。\n"
@@ -1571,13 +1571,13 @@ class LLMExtractor119:
         allowed_fields 有值時，救護專屬欄位只留這份白名單；通用欄位仍全部抽取。
 
         設計原則：
-        - 每一則報警人回答都抽取通用欄位
+        - 每一則報案人回答都抽取通用欄位
         - 僅抽取目前主類別的專屬欄位
         - 只有 call_type=局內回報時才抽取局內回報欄位
         - 救護患者欄位若仍空，再以 extract_patient_info 專項補強
-        - 靜默降級：失敗返回 {}，不中斷主流程
+        - 靜默降級：失敗回傳 {}，不中斷主流程
 
-        返回值只包含本次成功抽取的非 null 欄位。
+        回傳值只包含本次成功抽取的非 null 欄位。
         """
         # 分多輪抽取，降低大 JSON 截斷機率
         common_schema = {
@@ -1726,7 +1726,7 @@ class LLMExtractor119:
             "has_additional_request":       "true|false|null",
         }
         common_rules = (
-            "【通用欄位】只依報警人本輪實際回答抽取；未提及 → null。\n"
+            "【通用欄位】只依報案人本輪實際回答抽取；未提及 → null。\n"
             "- address：可定位地址（優先門牌路街號）；"
             "「不是，民權街…」只取門牌；勿併入不是/救護車/火災/燒起來。\n"
             "- caller_name/caller_contact/caller_address：報案人姓名/電話/住址。\n"
@@ -1734,7 +1734,7 @@ class LLMExtractor119:
             "不可依姓名、聲音或語氣推測。"
         )
         rescue_core_rules = (
-            "【抽取原則】結合問題語義，從報警人回答抽取；長答可同時填多欄；"
+            "【抽取原則】結合問題語義，從報案人回答抽取；長答可同時填多欄；"
             "問題主題不同也不得漏抽。報案人只回「有」「沒有」「對」時，看問題問的是哪一項才填那一項。\n"
             # 下面各欄照 1102 xlsx 垂片的參考範圍；舉的說法是廠商原本關鍵字規則裡的詞
             "- breathing：患者呼吸，只能填這幾種之一："
@@ -1752,7 +1752,7 @@ class LLMExtractor119:
             "- medical_history：患者病史，照報案人說的記。沒講到 → null。"
         )
         location_rules = (
-            "【地點結構化抽取】每一欄只依報警人本輪實際說出的內容填寫，未提及 → null。\n"
+            "【地點結構化抽取】每一欄只依報案人本輪實際說出的內容填寫，未提及 → null。\n"
             "- location_type：門牌地址=address；包含兩條道路交會、路口或巷口=intersection；"
             "可辨識建物/市場/公園等地標=landmark；國道或高速公路=highway；"
             "捷運站或捷運出口=mrt。\n"
@@ -1781,7 +1781,7 @@ class LLMExtractor119:
             ingested_rule = ("- ingested_substance：吃了什麼藥，照報案人說的記（常見：安眠藥、精神科藥、止痛藥）。"
                              "喝的農藥、清潔劑不填這裡。\n")
         rescue_ext_rules = (
-            "【抽取原則】從報警人回答抽取下列欄位；未提及 → null。\n"
+            "【抽取原則】從報案人回答抽取下列欄位；未提及 → null。\n"
             + injury_cause_rule +
             "- injury_location：只填身體受傷的位置（頭、胸、手、腳、左腿等）。"
             "「在右邊那一棟／那邊／對面」是事發地點，必須 null；"
@@ -1882,14 +1882,14 @@ class LLMExtractor119:
         # 只給 LLM 選案情標籤；系統狀態標籤（地址搜尋失敗、火災類別無法確認…）只由程式寫入
         allowed_tags = "、".join(CASE_CONTENT_TAGS)
         universal_rules = (
-            "【全類型通用標記】只依報警人本輪回答中的明確新證據抽取；"
+            "【全類型通用標記】只依報案人本輪回答中的明確新證據抽取；"
             "未提及或無法判斷必須輸出 null，不得沿用問題或先前內容。\n"
             "- ImportantCase：0=明確為預設/無需特別處理，1=一般處理，"
             "2=明確緊急處理；只可輸出整數 0、1、2 或 null。\n"
             f"- ImportantTag：只可從此白名單選擇：{allowed_tags}。"
             "可複選，輸出 JSON 字串陣列（例如 [\"持刀\",\"砍人\"]）；"
             "沒有符合項目則輸出 null，禁止創造其他標籤。\n"
-            "- NeedPolice：報警人明確表示需要/要叫警察才輸出 true；"
+            "- NeedPolice：報案人明確表示需要/要叫警察才輸出 true；"
             "明確表示不需要警察才輸出 false；僅提到119、救護車、消防車、火警、"
             "受傷或受理員詢問警察，不足以判定，輸出 null。"
         )
@@ -2159,7 +2159,7 @@ class LLMExtractor119:
         question: Optional[str] = None,
     ) -> Optional[str]:
         """
-        火警案類分析：依報警人描述，判斷是哪張垂片（A / B1 / B2 / C）。
+        火警案類分析：依報案人描述，判斷是哪張垂片（A / B1 / B2 / C）。
         LLM 判斷不出來（或出錯）時，改用關鍵詞判斷；兩種方法都判斷不出來就回傳 None。
         """
         text = (caller_text or "").strip()
@@ -2168,7 +2168,7 @@ class LLMExtractor119:
 
         schema = {"tab": "A|B1|B2|C|null"}
         rules = (
-            "判斷報警人描述的火災屬於哪一張垂片。\n"
+            "判斷報案人描述的火災屬於哪一張垂片。\n"
             "- A 建築物火警：透天厝、公寓大樓、住家、店面、倉庫、工廠、旅館、百貨商場、車站、"
             "電影院、學校、醫院、老人院、古蹟、地下街、高樓等建築物在燒。\n"
             "- B1 交通工具火警：汽車、機車（摩托車）、隧道內、火車捷運高鐵、化學槽車、"
@@ -2176,7 +2176,7 @@ class LLMExtractor119:
             "- B2 山林田野火警：山上、路邊空地、田野的雜草、樹木、墳墓、農作物在燒。\n"
             "- C 輕微火警：垃圾、電線桿或電纜、瓦斯漏氣、警報器在響、"
             "只聞到燒焦味需要查看。\n"
-            "- 報警人更正說法時（例如「不是房子，是車子」），以更正後的為準。\n"
+            "- 報案人更正說法時（例如「不是房子，是車子」），以更正後的為準。\n"
             "- 只說「火災、失火、起火、燒起來」，沒說是什麼東西在燒 → null；"
             "地址、門牌、樓層不代表是建築物。"
             "例如「有火災」→ null；「失火了快來」→ null；「我要報火警」→ null。\n"
@@ -2203,23 +2203,23 @@ class LLMExtractor119:
         already_triggered: List[int],
     ) -> List[int]:
         """
-        根據報警人文本，偵測 10 個觸發情境中哪些被觸發。
+        根據報案人文字，偵測 10 個觸發情境中哪些被觸發。
 
         參數
         ----
-        caller_text      : 本輪報警人輸入文本
+        caller_text      : 本輪報案人輸入文字
         already_triggered: 已觸發過的情境編號，不重複觸發
 
-        返回
+        回傳
         ----
         新觸發的情境編號列表（整數 1–10，僅含本輪新增）
         """
         schema = {f"s{i}": "true|false|null" for i in range(1, 11)}
 
         rules = (
-            "從以下10個觸發情境中判斷哪些出現在【文本】裡，每項輸出 true/false/null。\n"
-            "只要文本中出現對應描述（詞義相符即可，不必完全一致），該項輸出 true；\n"
-            "文本明確否認 → false；未提及/不確定 → null（等同未觸發）。\n\n"
+            "從以下10個觸發情境中判斷哪些出現在【文字】裡，每項輸出 true/false/null。\n"
+            "只要文字中出現對應描述（詞義相符即可，不必完全一致），該項輸出 true；\n"
+            "文字明確否認 → false；未提及/不確定 → null（等同未觸發）。\n\n"
             "情境定義：\n"
             "- s1：呼吸喘（喘不過氣、呼吸急促、呼吸困難）\n"
             "- s2：身體不適（頭暈、虛弱、全身無力、腹痛、腹瀉、嘔吐、發燒、"
@@ -2257,18 +2257,18 @@ class LLMExtractor119:
         already_triggered: List[int],
     ) -> List[int]:
         """
-        根據報警人文本，偵測火警觸發情境 2–14 中哪些被觸發。
+        根據報案人文字，偵測火警觸發情境 2–14 中哪些被觸發。
 
         情境 1（說明地址）由地址覆頌流程處理，不在此偵測。
 
-        返回本輪新觸發的情境編號列表（整數 2–14）。
+        回傳本輪新觸發的情境編號列表（整數 2–14）。
         """
         schema = {f"s{i}": "true|false|null" for i in range(2, 15)}
 
         rules = (
-            "從以下火警觸發情境中判斷哪些出現在【文本】裡，每項輸出 true/false/null。\n"
-            "只要文本中出現對應描述（詞義相符即可，不必完全一致），該項輸出 true；\n"
-            "文本明確否認 → false；未提及/不確定 → null（等同未觸發）。\n\n"
+            "從以下火警觸發情境中判斷哪些出現在【文字】裡，每項輸出 true/false/null。\n"
+            "只要文字中出現對應描述（詞義相符即可，不必完全一致），該項輸出 true；\n"
+            "文字明確否認 → false；未提及/不確定 → null（等同未觸發）。\n\n"
             "情境定義：\n"
             "- s2：無火無煙、燒焦味、警報聲（聞到燒焦味、警報響、沒看到火煙）\n"
             "- s3：聽別人說有火災（聽說、別人講、鄰居說有火災）\n"
@@ -2310,7 +2310,7 @@ class LLMExtractor119:
         include_address: bool = False,
     ) -> Dict[str, Optional[str]]:
         """
-        從報警人回答中抽取報案人姓名與聯繫方式（電話/手機），
+        從報案人回答中抽取報案人姓名與聯繫方式（電話/手機），
         以及可選的報案人住址。
 
         參數
@@ -2319,7 +2319,7 @@ class LLMExtractor119:
             True 時額外抽取 caller_address（報案人本人住址，非事發地址）。
             用於急病等需要留存報案人住址的次類別。
 
-        返回
+        回傳
         ----
         include_address=False：{"caller_name": ..., "caller_contact": ...,
                                "caller_salutation": ...}
@@ -2334,7 +2334,7 @@ class LLMExtractor119:
             "- caller_name：報案人自述的姓名（可為全名/姓/稱謂）；未提及 → null。\n"
             "- caller_contact：報案人自述的電話號碼或手機號碼；抽取完整數字序列；"
             "未提及 → null。\n"
-            "  • 若文本中含多個號碼，優先取報案人自報的聯繫電話。\n"
+            "  • 若文字中含多個號碼，優先取報案人自報的聯繫電話。\n"
             "- caller_salutation：只有報案人明確回答「先生」或「小姐」時才填；"
             "不可依姓名、聲音或語氣推測。"
         )
@@ -2362,13 +2362,13 @@ class LLMExtractor119:
         self, question: str, caller_text: str
     ) -> Optional[bool]:
         """
-        判斷報警人是否確認案情摘要。
+        判斷報案人是否確認案情摘要。
 
-        返回 True=確認, False=不確認, None=不明確/有補充
+        回傳 True=確認, False=不確認, None=不明確/有補充
         """
         schema = {"confirmed": "true|false|null"}
         rules = (
-            "- confirmed：判斷報警人是否確認案情摘要。\n"
+            "- confirmed：判斷報案人是否確認案情摘要。\n"
             "  • 回答「是/是的/对/對/沒錯/正確」→ true\n"
             "  • 回答「不是/不對/錯了/不完整」→ false\n"
             "  • 長答中若句末明確肯定摘要，仍輸出 true\n"
@@ -2399,7 +2399,7 @@ class LLMExtractor119:
         從已抽取的舊子類 SOP 要素中，抽取與新子類相關的欄位。
 
         只填能從舊要素合理對上的欄位；不能確定則省略。禁止臆造。
-        失敗返回 {}。
+        失敗回傳 {}。
         """
         if not new_slots or not filled_fields:
             return {}
@@ -2428,7 +2428,7 @@ class LLMExtractor119:
             filled_json = str(filled_fields)
 
         rules = (
-            f"舊子類「{old_sub}」已抽取的 SOP 要素見【文本】。\n"
+            f"舊子類「{old_sub}」已抽取的 SOP 要素見【文字】。\n"
             f"請只填寫新子類「{new_sub}」需要、且能從舊要素合理對上的欄位。\n"
             "【欄位含義】\n"
             f"{meaning_block}\n"
@@ -2478,21 +2478,21 @@ class LLMExtractor119:
         filled_fields: Dict[str, Any],
     ) -> str:
         """
-        根據報警人逐字稿與已確認欄位生成案情摘要。
+        根據報案人逐字稿與已確認欄位生成案情摘要。
 
         設計（參照 110 sop_110_assistant.py _llm_generate_case_summary）：
-        - 只反映①報警人原話 ②已確認欄位正向內容兩個來源
+        - 只反映①報案人原話 ②已確認欄位正向內容兩個來源
         - 排除 False 布林欄位（防止模型看欄位名腦補負向細節）
         - 60~150 字，不輸出標題/JSON/個人識別資訊
 
         參數
         ----
-        transcript_texts : 報警人各輪發言文本列表
-        filled_fields    : CaseInfo119.filled_fields_for_summary() 返回的 dict
+        transcript_texts : 報案人各輪發言文字列表
+        filled_fields    : CaseInfo119.filled_fields_for_summary() 回傳的 dict
 
-        返回
+        回傳
         ----
-        純文字摘要字串（失敗時返回空字串）
+        純文字摘要字串（失敗時回傳空字串）
         """
         caller_text = "\n".join(transcript_texts) if transcript_texts else "（無）"
 
@@ -2513,17 +2513,17 @@ class LLMExtractor119:
 
         user_content = (
             "/no_think\n\n"
-            "請嚴格根據以下「報警人原話」和「已確認欄位」生成摘要，"
+            "請嚴格根據以下「報案人原話」和「已確認欄位」生成摘要，"
             "禁止引入任何兩者之外的資訊。\n\n"
             "輸出要求：\n"
             "- 只輸出一段中文摘要正文，控制在 60~150 個中文字元。\n"
             "- 依序概括：案發地點（若有）、事件經過、已確認的關鍵事實"
             "（僅限輸入中出現的內容）。\n"
             "- 若某項資料缺失，直接略過，禁止猜測或推斷。\n"
-            "- 禁止出現報警人姓名、電話或任何性別稱謂（先生/小姐/女士等）。\n"
-            "- 禁止寫「根據資料」「系統顯示」「報警人表示」等元話語。\n"
+            "- 禁止出現報案人姓名、電話或任何性別稱謂（先生/小姐/女士等）。\n"
+            "- 禁止寫「根據資料」「系統顯示」「報案人表示」等元話語。\n"
             "- 禁止輸出思考過程、英文、JSON、標題或任何解釋，只輸出摘要正文。\n\n"
-            f"【報警人原話】\n{caller_text}\n\n"
+            f"【報案人原話】\n{caller_text}\n\n"
             f"【已確認欄位（JSON）】\n{fields_str}"
         )
 
@@ -2574,11 +2574,11 @@ class LLMExtractor119:
         rules = (
             "【任務】抽取初報報告兩行正文（系統會自動套上固定標題與現場指揮官欄）。\n"
             "【重點】事發地址、案件類別、案情摘要；可參考通話記錄補全。\n\n"
-            "- location_category_line：第一行，格式為「[可選時間前缀][地址][案件類別]案」。\n"
+            "- location_category_line：第一行，格式為「[可選時間前綴][地址][案件類別]案」。\n"
             "  • 地址使用已抽取「事發地址」；類別優先「子類別」，其次「主類別」。\n"
             "  • 參考示例：今(5)日2049三峽區安坑69號之2火警案；"
             "救護可寫「土城區裕民路142號急病案」。\n"
-            "  • 僅當通話中明確出現日期/時間才寫「今(X)日HHMM」前缀。\n"
+            "  • 僅當通話中明確出現日期/時間才寫「今(X)日HHMM」前綴。\n"
             "- summary_line：第二行案情摘要正文，參照消防初報敘述風格，"
             "客觀描述事件經過、患者狀況、救護需求與已知處置；"
             "優先整合「案情摘要」欄位，可補充通話細節；禁止編造。"

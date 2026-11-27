@@ -310,7 +310,7 @@ class HuoJingGenericHandler(SubCategoryHandler):
         fields: Iterable[str],
         question: str,
     ) -> Optional[str]:
-        """只在任一关联字段未取得时提问，并统一经过 LLM 抽取。"""
+        """只在任一關聯欄位未取得時提問，並統一經過 LLM 抽取。"""
         engine._ensure_known_fields_from_history()
         field_tuple = tuple(fields)
         engine._set_stage(stage)
@@ -329,7 +329,7 @@ class HuoJingGenericHandler(SubCategoryHandler):
         self, caller_text: str, engine: "SopEngine119"
     ) -> None:
         """
-        偵測本輪文本中的火警觸發情境 2–14。
+        偵測本輪文字中的火警觸發情境 2–14。
         每個情境號只記錄一次；記錄後直接進入下一個問題。
         """
         if not engine._llm or not (caller_text or "").strip():

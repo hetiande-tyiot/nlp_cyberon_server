@@ -144,7 +144,7 @@ def normalize_important_tags(
 
 
 def match_important_tags(text: str) -> List[str]:
-    """以本輪報警人原話直接比對案情標籤與報案人關鍵字（系統狀態標籤不會從原話產生）。"""
+    """以本輪報案人原話直接比對案情標籤與報案人關鍵字（系統狀態標籤不會從原話產生）。"""
     tags = normalize_important_tags(text, CASE_CONTENT_TAGS + CALLER_KEYWORD_TAGS)
     if OHCA_TAG not in tags and any(word in text for word in OHCA_KEYWORDS):
         tags.append(OHCA_TAG)

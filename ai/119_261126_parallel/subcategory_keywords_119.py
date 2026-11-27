@@ -20,11 +20,11 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-# 關鍵詞直判置信度（高於追問閾值 0.7，避免再追問）
+# 關鍵詞直判信心值（高於追問門檻值 0.7，避免再追問）
 KEYWORD_MATCH_CONF: float = 1.0
 
 # (子類別, 高貼合關鍵詞列表)
-# 順序 = 優先級：越專一、越不易與他類混淆者越靠前
+# 順序 = 優先順序：越專一、越不易與他類混淆者越靠前
 RESCUE_SUBCATEGORY_KEYWORDS: List[Tuple[str, Tuple[str, ...]]] = [
     (
         "上吊",

@@ -1,4 +1,4 @@
-"""評測 `LLMExtractor119.consolidate_address` 對真實通話的地址判讀。
+"""評估 `LLMExtractor119.consolidate_address` 對真實通話的地址判讀。
 
 用法（抽取打本機 vLLM，不載入 GGUF；要先設定環境變數 VLLM_MODEL）：
     ADDRCHECK_API_URL=… ADDRCHECK_API_TOKEN=… \

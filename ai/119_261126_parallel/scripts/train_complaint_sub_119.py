@@ -1,9 +1,9 @@
 """訓練檢舉投訴子類 MacBERT。
 
-資料：/home/cvmax/autodl-tmp/119_stt_456939_260930_cleaned.jsonl
+資料：data/119_stt_456939_260930_cleaned.jsonl
 只留主類「檢舉投訴」。輸入是通話逐字稿 stt_text（這份資料沒有把報案人、受理員拆開），
 標籤是 sub_category。字數按去掉空白後計算：短於 40 字的交接片段、長於 4000 字的異常長稿刪掉。
-模型存到 /home/cvmax/autodl-tmp/models/TW-119-BERT-sub_檢舉投訴。
+模型存到 models/TW-119-BERT-sub_檢舉投訴。
 """
 
 from __future__ import annotations
@@ -26,9 +26,9 @@ from transformers import (
     TrainingArguments,
 )
 
-DATA_PATH = Path("/home/cvmax/autodl-tmp/119_stt_456939_260930_cleaned.jsonl")
-BASE_MODEL = Path("/home/cvmax/autodl-tmp/models/chinese-macbert-base")
-OUT_DIR = Path("/home/cvmax/autodl-tmp/models/TW-119-BERT-sub_檢舉投訴")
+DATA_PATH = Path("data/119_stt_456939_260930_cleaned.jsonl")
+BASE_MODEL = Path("models/chinese-macbert-base")
+OUT_DIR = Path("models/TW-119-BERT-sub_檢舉投訴")
 
 MIN_CHARS = 40
 MAX_CHARS = 4000

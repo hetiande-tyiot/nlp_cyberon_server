@@ -484,7 +484,7 @@ def fire_fields_to_extract(tab: Optional[str]) -> Tuple[str, ...]:
 
 
 def sop_slots_for_tab(tab: Optional[str]) -> Tuple[str, ...]:
-    """返回該垂片所有題目（含被動題）存答案的欄位。"""
+    """回傳該垂片所有題目（含被動題）存答案的欄位。"""
     questions = TAB_QUESTIONS.get(tab or "", ())
     return tuple(item.field for item in questions)
 
@@ -518,7 +518,7 @@ def apply_subtype_identity_codes(
 ) -> bool:
     """
     依次案類名稱寫入次案類代碼，並清掉其他垂片的次案類代碼。
-    成功解析次案類則返回 True。
+    成功解析次案類則回傳 True。
     （fire_incident_type、non_building_fire 已不再使用，不寫入。）
     """
     item = lookup_subtype(label)

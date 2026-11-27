@@ -1,4 +1,4 @@
-"""119 地址类别的数据加载与外部辖区校验。"""
+"""119 地址類別的資料載入與外部轄區校驗。"""
 
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ LOCATION_TYPE_TO_API_TYPE = {
 
 @dataclass(frozen=True)
 class JurisdictionResult:
-    """辖区 API 结果；valid=None 表示网络或响应格式异常。"""
+    """轄區 API 結果；valid=None 表示網路或回應格式異常。"""
 
     valid: Optional[bool]
     office_name: Optional[str] = None
@@ -238,7 +238,7 @@ def _split_aliases(value: str) -> Iterable[str]:
 
 @lru_cache(maxsize=4)
 def load_landmark_names(path: str = str(DEFAULT_LANDMARK_XLSX)) -> tuple[str, ...]:
-    """读取地标名称与别名；模板为空时返回空集合。"""
+    """讀取地標名稱與別名；模板為空時回傳空集合。"""
     try:
         from openpyxl import load_workbook
     except ImportError as exc:
@@ -416,7 +416,7 @@ def mrt_query_candidates(spoken: Optional[str]) -> Optional[tuple[str, ...]]:
 
 @lru_cache(maxsize=4)
 def load_mrt_location_names(path: str = str(DEFAULT_MRT_CSV)) -> tuple[str, ...]:
-    """读取 cp950 CSV 第二列，并补充不含出口编号的站名。"""
+    """讀取 cp950 CSV 第二列，並補充不含出口編號的站名。"""
     names: list[str] = []
     with open(path, "r", encoding="cp950", newline="") as handle:
         reader = csv.reader(handle)
@@ -435,7 +435,7 @@ def load_mrt_location_names(path: str = str(DEFAULT_MRT_CSV)) -> tuple[str, ...]
 
 
 def contains_known_name(location: str, names: Iterable[str]) -> bool:
-    """地点文字是否包含名单名称，忽略空白与常见标点。"""
+    """地點文字是否包含名單名稱，忽略空白與常見標點。"""
     target = _normalized_name(location)
     return bool(target) and any(
         normalized and normalized in target

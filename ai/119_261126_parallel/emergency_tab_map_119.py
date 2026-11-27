@@ -734,7 +734,7 @@ def emergency_schema_and_rules(sub_category: Optional[str]) -> Tuple[Dict[str, s
         schema[field] = type_text
         lines.append(rule)
     rules = (
-        "【緊急救援欄位】只依報警人本輪實際回答抽取；未提及 → null，不得從受理員問題複製答案。"
+        "【緊急救援欄位】只依報案人本輪實際回答抽取；未提及 → null，不得從受理員問題複製答案。"
         "報案人只回「有」「沒有」「對」時，看問題問的是哪一項才填那一項。"
         "寫「只能填」的欄位只能從列出的說法選一個，依意思判斷，不是看有沒有出現那幾個字。"
         "「參考」「常見」只是常見說法，不是選擇題：回答符合某個說法就用那個說法；"

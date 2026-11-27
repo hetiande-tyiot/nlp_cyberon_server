@@ -1,12 +1,12 @@
 """
-MacBERT 分层分类推理 Pipeline
+MacBERT 分層分類推理 Pipeline
 
-层次:
-  文本 → 主类别模型 → 子类别模型 → 最终结果
+層次:
+  文字 → 主類別模型 → 子類別模型 → 最終結果
 
-特殊处理:
-  - 檢舉投訴: 只有 1 个子类 (爆竹煙火)，直接映射，不加载模型
-  - 災害: 若子类模型不存在，sub_category 返回 None
+特殊處理:
+  - 檢舉投訴: 只有 1 個子類 (爆竹煙火)，直接映射，不載入模型
+  - 災害: 若子類模型不存在，sub_category 回傳 None
 
 用法示例:
   from inference_pipeline import HierarchicalClassifier
@@ -18,7 +18,7 @@ MacBERT 分层分类推理 Pipeline
   #  'sub_category': '集合住宅',  'sub_conf': 0.923,
   #  'category': '火警-集合住宅',  'stt_text': '...'}
 
-  # 批量推理
+  # 批次推理
   results = clf.predict_batch(["急病求救", "電梯卡住了"])
 """
 
@@ -30,27 +30,27 @@ import numpy as np
 import torch
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-# ─── 特殊规则 ─────────────────────────────────────────────────────────────────
+# ─── 特殊規則 ─────────────────────────────────────────────────────────────────
 
-# 只有 1 个子类、无需模型的主类别 → 直接映射到唯一子类
+# 只有 1 個子類、無需模型的主類別 → 直接映射到唯一子類
 FIXED_SUB_CATEGORY: dict[str, str] = {
     "檢舉投訴": "爆竹煙火",
 }
 
-# 子类模型数据不足、默认不训练的主类别 (若有模型文件则仍会使用)
+# 子類模型資料不足、預設不訓練的主類別 (若有模型文件則仍會使用)
 LOW_DATA_MAIN: set[str] = {"災害"}
 
-# ─── 核心类 ───────────────────────────────────────────────────────────────────
+# ─── 核心類 ───────────────────────────────────────────────────────────────────
 
 class HierarchicalClassifier:
     """
-    两阶段分层分类器。
-    模型按需懒加载，避免显存浪费。
+    兩階段分層分類器。
+    模型按需懶載入，避免顯示卡記憶體浪費。
     """
 
     def __init__(
         self,
-        models_base: str = "/root/autodl-tmp/models/",
+        models_base: str = "models/",
         device: Optional[str] = None,
         max_len: int = 128,
     ):
@@ -58,7 +58,7 @@ class HierarchicalClassifier:
         self.max_len     = max_len
         self.device      = device or ("cuda" if torch.cuda.is_available() else "cpu")
 
-        # 懒加载缓存
+        # 懶載入快取
         self._tokenizers: dict[str, AutoTokenizer]                          = {}
         self._models:     dict[str, AutoModelForSequenceClassification]     = {}
         self._id2label:   dict[str, dict[int, str]]                         = {}
@@ -66,13 +66,13 @@ class HierarchicalClassifier:
     # ── 私有方法 ──────────────────────────────────────────────────────────────
 
     def _model_dir(self, key: str) -> str:
-        """key = 'main' 或 主类别名称（用于子模型）"""
+        """key = 'main' 或 主類別名稱（用於子模型）"""
         if key == "main":
             return os.path.join(self.models_base, "TW-119-BERT_main")
         return os.path.join(self.models_base, f"TW-119-BERT-sub_{key}")
 
     def _load(self, key: str) -> bool:
-        """加载模型到缓存，返回是否成功。"""
+        """載入模型到快取，回傳是否成功。"""
         if key in self._models:
             return True
 
@@ -88,7 +88,7 @@ class HierarchicalClassifier:
         label_map_path = os.path.join(model_dir, "label_map.json")
         with open(label_map_path, encoding="utf-8") as f:
             data = json.load(f)
-        # JSON 键为字符串，需转为 int
+        # JSON 鍵為字串，需轉為 int
         id2label = {int(k): v for k, v in data["id2label"].items()}
 
         self._tokenizers[key] = tokenizer
@@ -97,7 +97,7 @@ class HierarchicalClassifier:
         return True
 
     def _infer(self, key: str, text: str) -> tuple[str, float, dict[str, float]]:
-        """对单条文本做推理，返回 (predicted_label, confidence, all_probs)。"""
+        """對單條文字做推理，回傳 (predicted_label, confidence, all_probs)。"""
         tokenizer = self._tokenizers[key]
         model     = self._models[key]
         id2label  = self._id2label[key]
@@ -120,7 +120,7 @@ class HierarchicalClassifier:
         return id2label[pred_id], float(probs[pred_id]), all_probs
 
     def _infer_batch(self, key: str, texts: list[str]) -> list[tuple[str, float]]:
-        """对多条文本做批量推理，返回 [(label, conf), ...]。"""
+        """對多條文字做批次推理，回傳 [(label, conf), ...]。"""
         tokenizer = self._tokenizers[key]
         model     = self._models[key]
         id2label  = self._id2label[key]
@@ -141,31 +141,31 @@ class HierarchicalClassifier:
         pred_ids = np.argmax(probs, axis=-1)
         return [(id2label[pid], float(probs[i][pid])) for i, pid in enumerate(pred_ids)]
 
-    # ── 公开接口 ──────────────────────────────────────────────────────────────
+    # ── 公開介面 ──────────────────────────────────────────────────────────────
 
     def predict(self, text: str) -> dict:
         """
-        对单条文本做层次分类。
+        對單條文字做層次分類。
 
-        返回:
+        回傳:
         {
-            "stt_text":      原始文本,
-            "main_category": 主类别,
-            "main_conf":     主类置信度 (0~1),
-            "sub_category":  子类别 (若不可用则为 None),
-            "sub_conf":      子类置信度 (若不可用则为 None),
-            "category":      "{main}-{sub}" 或 "{main}" (若 sub 为 None),
+            "stt_text":      原始文字,
+            "main_category": 主類別,
+            "main_conf":     主類信心值 (0~1),
+            "sub_category":  子類別 (若不可用則為 None),
+            "sub_conf":      子類信心值 (若不可用則為 None),
+            "category":      "{main}-{sub}" 或 "{main}" (若 sub 為 None),
         }
         """
-        # Step 1: 主类别
+        # Step 1: 主類別
         if not self._load("main"):
             raise RuntimeError(
-                f"主类别模型不存在: {self._model_dir('main')}\n"
-                "请先运行: python train_hierarchical.py --task main"
+                f"主類別模型不存在: {self._model_dir('main')}\n"
+                "請先執行: python train_hierarchical.py --task main"
             )
         main_cat, main_conf, main_probs = self._infer("main", text)
 
-        # Step 2: 子类别
+        # Step 2: 子類別
         if main_cat in FIXED_SUB_CATEGORY:
             sub_cat  = FIXED_SUB_CATEGORY[main_cat]
             sub_conf = 1.0
@@ -189,27 +189,27 @@ class HierarchicalClassifier:
 
     def predict_batch(self, texts: list[str]) -> list[dict]:
         """
-        对多条文本批量推理（主类别阶段全量批次，子类别阶段按主类分组批次）。
+        對多條文字批次推理（主類別階段全量批次，子類別階段按主類分組批次）。
         """
         if not texts:
             return []
 
-        # Step 1: 主类别批量推理
+        # Step 1: 主類別批次推理
         if not self._load("main"):
             raise RuntimeError(
-                f"主类别模型不存在: {self._model_dir('main')}\n"
-                "请先运行: python train_hierarchical.py --task main"
+                f"主類別模型不存在: {self._model_dir('main')}\n"
+                "請先執行: python train_hierarchical.py --task main"
             )
         main_results = self._infer_batch("main", texts)
 
-        # Step 2: 按主类别分组，批量推理子类别
-        # 先收集每个主类别需要推理的 (原始index, text) 列表
+        # Step 2: 按主類別分組，批次推理子類別
+        # 先收集每個主類別需要推理的 (原始index, text) 列表
         groups: dict[str, list[tuple[int, str]]] = {}
         for i, (main_cat, _) in enumerate(main_results):
             if main_cat not in FIXED_SUB_CATEGORY:
                 groups.setdefault(main_cat, []).append((i, texts[i]))
 
-        # 每组加载子模型并批量推理
+        # 每組載入子模型並批次推理
         sub_results: dict[int, tuple[Optional[str], Optional[float]]] = {}
 
         for main_cat, idx_text_pairs in groups.items():
@@ -224,7 +224,7 @@ class HierarchicalClassifier:
                 for idx in indices:
                     sub_results[idx] = (None, None)
 
-        # Step 3: 组装最终结果
+        # Step 3: 組裝最終結果
         output = []
         for i, text in enumerate(texts):
             main_cat, main_conf = main_results[i]
@@ -249,13 +249,13 @@ class HierarchicalClassifier:
         return output
 
     def warmup(self):
-        """预加载所有可用模型到 GPU，避免首次推理延迟。"""
+        """預載入所有可用模型到 GPU，避免首次推理延遲。"""
         for key in ["main"] + list(FIXED_SUB_CATEGORY.keys()):
             if key == "main" or key in FIXED_SUB_CATEGORY:
                 pass  # FIXED_SUB 不需要模型
         self._load("main")
 
-        # 加载所有存在的子模型
+        # 載入所有存在的子模型
         main_cats = list(self._id2label.get("main", {}).values())
         for cat in main_cats:
             if cat not in FIXED_SUB_CATEGORY:
@@ -270,21 +270,21 @@ class HierarchicalClassifier:
 def main():
     import argparse
 
-    parser = argparse.ArgumentParser(description="MacBERT 分层分类推理")
+    parser = argparse.ArgumentParser(description="MacBERT 分層分類推理")
     parser.add_argument(
         "--text", type=str, default=None,
-        help="单条文本推理（与 --input_file 二选一）",
+        help="單條文字推理（與 --input_file 二選一）",
     )
     parser.add_argument(
         "--input_file", type=str, default=None,
-        help="输入 JSON 文件（列表或每行一个 stt_text 字段的对象）",
+        help="輸入 JSON 文件（列表或每行一個 stt_text 欄位的對象）",
     )
     parser.add_argument(
         "--output_file", type=str, default=None,
-        help="推理结果输出路径（默认打印到 stdout）",
+        help="推理結果輸出路徑（預設印出到 stdout）",
     )
     parser.add_argument(
-        "--models_base", type=str, default="/root/autodl-tmp/models/",
+        "--models_base", type=str, default="models/",
     )
     parser.add_argument("--batch_size", type=int, default=32)
     args = parser.parse_args()
@@ -300,7 +300,7 @@ def main():
         with open(args.input_file, encoding="utf-8") as f:
             data = json.load(f)
 
-        # 支持 list[str] 或 list[{stt_text: ...}]
+        # 支援 list[str] 或 list[{stt_text: ...}]
         if data and isinstance(data[0], str):
             texts = data
         else:
@@ -312,12 +312,12 @@ def main():
             batch = texts[i : i + args.batch_size]
             all_results.extend(clf.predict_batch(batch))
             if (i // args.batch_size + 1) % 10 == 0:
-                print(f"已处理 {i + len(batch)}/{len(texts)} 条")
+                print(f"已處理 {i + len(batch)}/{len(texts)} 條")
 
         if args.output_file:
             with open(args.output_file, "w", encoding="utf-8") as f:
                 json.dump(all_results, f, ensure_ascii=False, indent=2)
-            print(f"结果已保存至 {args.output_file}")
+            print(f"結果已保存至 {args.output_file}")
         else:
             print(json.dumps(all_results, ensure_ascii=False, indent=2))
         return

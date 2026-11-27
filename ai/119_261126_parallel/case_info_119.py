@@ -17,9 +17,9 @@ from typing import Any, Dict, List, Optional
 class CaseInfo119:
     # ── 分類結果 ────────────────────────────────────────────────────────────
     main_category: Optional[str]  = None   # 主類別（火警/救護/緊急救援/災害/...）
-    main_conf:     Optional[float] = None  # 主類置信度
+    main_conf:     Optional[float] = None  # 主類信心值
     sub_category:  Optional[str]  = None   # 子類別（急病/車禍/...）
-    sub_conf:      Optional[float] = None  # 子類置信度
+    sub_conf:      Optional[float] = None  # 子類信心值
     # 硬規則命中時與 sub_category 同值，提醒受理員「疑似XXXX類」。
     # 分類器或舊的高貼合關鍵詞直判不填。
     suspected_sub_category: Optional[str] = None
@@ -27,7 +27,7 @@ class CaseInfo119:
 
     # ── 地址 ────────────────────────────────────────────────────────────────
     address:           Optional[str]  = None  # 完整事發地址（含樓層）
-    address_confirmed: Optional[bool] = None  # 報警人是否已確認地址
+    address_confirmed: Optional[bool] = None  # 報案人是否已確認地址
     location_type:     Optional[str]  = None  # address/intersection/landmark/highway/mrt/streetlight/pole
     address_district:  Optional[str]  = None  # 行政區（如「板橋區」）
     address_road:      Optional[str]  = None  # 道路（含段、巷、弄）
@@ -373,15 +373,15 @@ class CaseInfo119:
         return d
 
     def caller_texts(self) -> List[str]:
-        """返回所有報警人輸入文本的列表。"""
+        """回傳所有報案人輸入文字的列表。"""
         return [t["text"] for t in self.transcript if t.get("role") == "caller"]
 
     def full_caller_text(self) -> str:
-        """拼接所有報警人輸入，以換行分隔。"""
+        """拼接所有報案人輸入，以換行分隔。"""
         return "\n".join(self.caller_texts())
 
     def classifier_caller_text(self) -> str:
-        """拼接報警人輸入，問地址與重問地址的回復不進來。"""
+        """拼接報案人輸入，問地址與重問地址的回復不進來。"""
         return "\n".join(
             t["text"]
             for t in self.transcript
@@ -389,7 +389,7 @@ class CaseInfo119:
         )
 
     def display_address(self) -> str:
-        """返回完整地址，用於複讀確認。"""
+        """回傳完整地址，用於複讀確認。"""
         return self.address if self.address else "（未知）"
 
     def is_field_filled(self, field: str) -> bool:
@@ -407,7 +407,7 @@ class CaseInfo119:
 
     def filled_fields_for_summary(self) -> Dict[str, Any]:
         """
-        返回適合傳給摘要 prompt 的已填欄位（排除 False 布林、None、
+        回傳適合傳給摘要 prompt 的已填欄位（排除 False 布林、None、
         transcript、flow_stage 等技術欄位）。
         """
         exclude = {

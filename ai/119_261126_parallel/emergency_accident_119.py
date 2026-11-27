@@ -181,7 +181,7 @@ def accident_schema_and_rules() -> tuple[Dict[str, str], str]:
         "consciousness": "true|false|null",
     }
     rules = (
-        "【車禍救助與緊急救援收尾】只依報警人本輪實際回答抽取；未提及 → null，"
+        "【車禍救助與緊急救援收尾】只依報案人本輪實際回答抽取；未提及 → null，"
         "不得從受理員問題複製答案。"
         "固定說法的欄位只能從列出的說法選一個，依意思判斷，不是看有沒有出現那幾個字。\n"
         f"- accident_vehicle_type 事故車種（固定說法）：只能填 {vehicles}。"

@@ -1,7 +1,7 @@
 """
 address_mapper_119.py
 ━━━━━━━━━━━━━━━━━━━━
-三輪地址歸一化：行政區 → 街路 → 其他地址。
+三輪地址正規化：行政區 → 街路 → 其他地址。
 
 映射表放在本專案 scripts/ 目錄（map_city.json / map_street.json /
 map_other_road.json）。若臺語相似度模組 ese.py 可用，則啟用行政區模糊備援。
@@ -34,7 +34,7 @@ except Exception:
     _chinese_to_tl = None  # type: ignore[assignment]
     _similarity_score = None  # type: ignore[assignment]
 
-# 文字裡已是合法行政區名時，跳過行政區歸一化（表映射＋音近比對）。
+# 文字裡已是合法行政區名時，跳過行政區正規化（表映射＋音近比對）。
 PROTECT_KNOWN_DISTRICTS = os.getenv("DISTRICT_PROTECT_KNOWN", "1") != "0"
 
 # 行政區臺語音近比對的最低採信分數；低於此值不猜區，讓流程重問報案人。
@@ -99,7 +99,7 @@ def _addr_build_regex_from_keys(mapping: Dict[str, str]) -> re.Pattern:
 
 class ThreeStageLocationMapper:
     """
-    三輪地址歸一化：
+    三輪地址正規化：
       1. 行政區映射（含臺語模糊備援匹配）
       2. 街路映射
       3. 其它地址映射
@@ -242,7 +242,7 @@ class ThreeStageLocationMapper:
         """
         if not isinstance(text, str) or not text:
             return text, None
-        # 文字裡已經是合法行政區名時，整個行政區歸一化都跳過。
+        # 文字裡已經是合法行政區名時，整個行政區正規化都跳過。
         # map_city.json 有 7 條把真實行政區映射掉（士林區→樹林區、
         # 中正區→中和區、北投區→板橋區…），臺北市的報案會被改到新北市。
         # 若確認那些映射有業務理由，設 DISTRICT_PROTECT_KNOWN=0 可關閉保護。
@@ -319,7 +319,7 @@ _LOCATION_MAPPER_INSTANCE: Optional[ThreeStageLocationMapper] = None
 
 
 def get_location_mapper() -> Optional[ThreeStageLocationMapper]:
-    """進程內單例；載入失敗時回傳 None，呼叫端應跳過歸一化。"""
+    """程序內單例；載入失敗時回傳 None，呼叫端應跳過正規化。"""
     global _LOCATION_MAPPER_INSTANCE
     if _LOCATION_MAPPER_INSTANCE is not None:
         return _LOCATION_MAPPER_INSTANCE
@@ -328,7 +328,7 @@ def get_location_mapper() -> Optional[ThreeStageLocationMapper]:
         return _LOCATION_MAPPER_INSTANCE
     except Exception as exc:
         logging.getLogger(__name__).warning(
-            "[ThreeStageLocationMapper] 初始化失敗，地址歸一化將跳過。原因：%s",
+            "[ThreeStageLocationMapper] 初始化失敗，地址正規化將跳過。原因：%s",
             exc,
         )
         return None

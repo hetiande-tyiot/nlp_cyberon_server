@@ -1,5 +1,5 @@
 """
-台語工具模塊：
+台語工具模組：
   - 提供常用繁體漢字到台語羅馬拼音的映射表 `TAIWANESE_MAP`
   - 提供 `chinese_to_tl`：將整段中文轉為以 `-` 連接的台語拼音序列
   - 提供 `similarity_score`：基於加權編輯距離計算兩段拼音字串的相似度（0~1）
@@ -1758,7 +1758,7 @@ SIMILARITY_WEIGHTS = {
 
 
 def char_to_tl(char: str) -> str:
-    """單個漢字轉台語羅馬拼音；若無對映則返回空字串。"""
+    """單個漢字轉台語羅馬拼音；若無對映則回傳空字串。"""
     return TAIWANESE_MAP.get(char, "")
 
 

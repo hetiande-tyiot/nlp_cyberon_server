@@ -3,15 +3,15 @@ app_119.py
 ━━━━━━━━━━
 119 報案受理 SOP — Streamlit 互動介面
 
-版面配置
+版面設定
 --------
 左欄 (2/3)：對話氣泡 + 底部輸入框
 右欄 (1/3)：分類結果徽章 + 案情欄位面板 + 案情摘要
 
-線程架構
+執行緒架構
 --------
-  主線程  : Streamlit UI（display + user input）
-  工作線程 : SopEngine119.run()（阻塞式 hear_text）
+  主執行緒  : Streamlit UI（display + user input）
+  工作執行緒 : SopEngine119.run()（阻塞式 hear_text）
 
   input_q  : Queue[str]  — UI → worker
   output_q : Queue[dict] — worker → UI
@@ -38,7 +38,7 @@ try:
 except Exception:  # noqa: BLE001
     st_autorefresh = None  # type: ignore
 
-# ─── 頁面配置（必須最先執行）────────────────────────────────────────────────
+# ─── 頁面設定（必須最先執行）────────────────────────────────────────────────
 st.set_page_config(
     page_title="119 智能報案受理系統",
     page_icon="🚑",
@@ -58,8 +58,8 @@ from classification_badges_119 import classification_badges_html
 @st.cache_resource(show_spinner="正在載入模型，請稍候…")
 def _load_models():
     """
-    載入所有模型並返回 (main_clf, sub_clf, llm)。
-    任一模型載入失敗時靜默降級為 None（對話流程仍可運行）。
+    載入所有模型並回傳 (main_clf, sub_clf, llm)。
+    任一模型載入失敗時靜默降級為 None（對話流程仍可執行）。
     """
     main_clf = None
     sub_clf  = None
@@ -119,7 +119,7 @@ _CSS = """
     color: #1a1a2e;
 }
 
-/* 報警人氣泡 */
+/* 報案人氣泡 */
 .bubble-caller {
     background: #fff3e0;
     border-right: 4px solid #e65100;
@@ -445,7 +445,7 @@ def _get_visible_stages(
     sub_cat: Optional[str],
     fire_tab: Optional[str] = None,
 ) -> List[tuple[str, str]]:
-    """根據主類別和次類別返回應顯示的流程階段列表。"""
+    """根據主類別和次類別回傳應顯示的流程階段列表。"""
     if main_cat is None:
         keys = [s for s, _ in _STAGE_LABELS]
     elif main_cat == "火警":
@@ -476,7 +476,7 @@ def _stage_status(
     target_stage: str,
     stage_keys: Optional[List[str]] = None,
 ) -> str:
-    """返回 'done' / 'active' / 'pending'。"""
+    """回傳 'done' / 'active' / 'pending'。"""
     order = (
         {stage: index for index, stage in enumerate(stage_keys)}
         if stage_keys
@@ -663,7 +663,7 @@ def _wait_for_engine_events(
 
 
 def _start_worker():
-    """啟動工作線程（僅在尚未啟動時執行）。"""
+    """啟動工作執行緒（僅在尚未啟動時執行）。"""
     if st.session_state["worker_started"]:
         return
 
@@ -914,7 +914,7 @@ def main():
                 st.caption("測試中可隨時主動結束當前流程")
 
             user_text = st.chat_input(
-                "旁聽輸入（報警人）" if is_bridged else "報警人：請輸入回答",
+                "旁聽輸入（報案人）" if is_bridged else "報案人：請輸入回答",
                 disabled=awaiting,
             )
             if user_text and user_text.strip():
@@ -1373,5 +1373,5 @@ def main():
 
 
 # ─── 入口 ────────────────────────────────────────────────────────────────────
-# Streamlit 執行整個檔案，直接調用 main()
+# Streamlit 執行整個檔案，直接呼叫 main()
 main()

@@ -1,20 +1,20 @@
 """
 classifier_with_llm.py
 ━━━━━━━━━━━━━━━━━━━━━━
-MacBERT 分层分类 + LLM 复核 纯函数库
+MacBERT 分層分類 + LLM 複核 純函式庫
 
-适用模型:
-  - 分类器: /root/autodl-tmp/models/TW-119-BERT-sub_救護/
-             /root/autodl-tmp/models/TW-119-BERT-sub_火警/
-  - LLM:    /root/autodl-tmp/models/TW-119-Model/TW-119-Model.gguf
+適用模型:
+  - 分類器: models/TW-119-BERT-sub_救護/
+             models/TW-119-BERT-sub_火警/
+  - LLM:    models/TW-119-Model/TW-119-Model.gguf
 
-触发逻辑:
-  若分类器的预测标签属于「高频误判标签集合」，则将文本送入 LLM 进行语义复核；
-  最终以 LLM 的判断为准。
+觸發邏輯:
+  若分類器的預測標籤屬於「高頻誤判標籤集合」，則將文字送入 LLM 進行語義複核；
+  最終以 LLM 的判斷為準。
 
-对外接口:
-  SubCategoryClassifier   — 单个子类分类器（含 LLM 复核）
-  predict_119             — 便捷函数，一次性对文本完成分类+复核
+對外介面:
+  SubCategoryClassifier   — 單個子類分類器（含 LLM 複核）
+  predict_119             — 便捷函式，一次性對文字完成分類+複核
 """
 
 from __future__ import annotations
@@ -31,12 +31,12 @@ import torch
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 常量：高频误判对 & 触发标签
-# 数据来源: export_misclassified.py 生成的 error_distribution
+# 常數：高頻誤判對 & 觸發標籤
+# 資料來源: export_misclassified.py 生成的 error_distribution
 # ─────────────────────────────────────────────────────────────────────────────
 
-# (真实标签 → 预测标签) 高频误判对（误判数量超过阈值的对）
-# 用于文档说明；实际触发逻辑使用下方派生的 _LLM_TRIGGER_LABELS
+# (真實標籤 → 預測標籤) 高頻誤判對（誤判數量超過門檻值的對）
+# 用於文件說明；實際觸發邏輯使用下方派生的 _LLM_TRIGGER_LABELS
 _CONFUSION_PAIRS: dict[str, list[tuple[str, str]]] = {
     "救護": [
         ("急病",   "一般受傷"), ("急病",   "路倒"),    ("一般受傷", "急病"),
@@ -55,19 +55,19 @@ _CONFUSION_PAIRS: dict[str, list[tuple[str, str]]] = {
     ],
 }
 
-# 对于每个主类别，当分类器的预测标签在此集合中时，触发 LLM 复核
+# 對於每個主類別，當分類器的預測標籤在此集合中時，觸發 LLM 複核
 _LLM_TRIGGER_LABELS: dict[str, set[str]] = {
     main_cat: {pair[1] for pair in pairs}
     for main_cat, pairs in _CONFUSION_PAIRS.items()
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
-# LLM Prompt 配置：各子类的标签描述（繁体中文，与报案语境一致）
+# LLM Prompt 設定：各子類的標籤描述（繁體中文，與報案語境一致）
 # ─────────────────────────────────────────────────────────────────────────────
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 分类提示词：针对高噪音 STT 文本，改用关键词优先级规则而非语义描述
-# 文本特点：语音转文字、重复词多、台湾口语腔调、报案人与接线员对话交织
+# 分類提示詞：針對高噪音 STT 文字，改用關鍵詞優先順序規則而非語義描述
+# 文字特點：語音轉文字、重複詞多、台灣口語腔調、報案人與接線員對話交織
 # ─────────────────────────────────────────────────────────────────────────────
 
 _SYSTEM_PROMPT = (
@@ -76,7 +76,7 @@ _SYSTEM_PROMPT = (
     "只輸出類別名稱，禁止輸出任何其他文字。"
 )
 
-# 关键词规则型提示词（按优先级排列，越靠前优先级越高）
+# 關鍵詞規則型提示詞（按優先順序排列，越靠前優先順序越高）
 _RULE_PROMPTS: dict[str, str] = {
 
     "火警": """\
@@ -174,20 +174,20 @@ _RULE_PROMPTS: dict[str, str] = {
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 推理结果数据类
+# 推理結果資料類
 # ─────────────────────────────────────────────────────────────────────────────
 
 @dataclass
 class PredictionResult:
     stt_text:        str
     main_category:   str
-    final_label:     str                   # 最终采用的子类标签
-    classifier_label: str                  # 分类器原始预测
-    classifier_conf: float                 # 分类器置信度
-    all_probs:       dict[str, float]      # 各类别概率
-    llm_triggered:   bool = False          # 是否触发了 LLM
-    llm_label:       Optional[str] = None  # LLM 判断结果（触发时有值）
-    llm_raw_output:  Optional[str] = None  # LLM 原始输出（调试用）
+    final_label:     str                   # 最終采用的子類標籤
+    classifier_label: str                  # 分類器原始預測
+    classifier_conf: float                 # 分類器信心值
+    all_probs:       dict[str, float]      # 各類別機率
+    llm_triggered:   bool = False          # 是否觸發了 LLM
+    llm_label:       Optional[str] = None  # LLM 判斷結果（觸發時有值）
+    llm_raw_output:  Optional[str] = None  # LLM 原始輸出（除錯用）
     category:        str = field(init=False)
 
     def __post_init__(self):
@@ -209,17 +209,17 @@ class PredictionResult:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# LLM 封装
+# LLM 封裝
 # ─────────────────────────────────────────────────────────────────────────────
 
 class _LLMReviewer:
     """
-    使用 llama-cpp-python 加载 GGUF 模型，对分类结果进行语义复核。
-    线程安全（内置 Lock）。
+    使用 llama-cpp-python 載入 GGUF 模型，對分類結果進行語義複核。
+    執行緒安全（內建 Lock）。
     """
 
-    # 固定 prompt 骨架大约占 200~400 tokens（系统提示 + 标签描述块）
-    # stt_text 截断到此字符数，确保总 prompt 不超过 n_ctx
+    # 固定 prompt 骨架大約佔 200~400 tokens（系統提示 + 標籤描述塊）
+    # stt_text 截斷到此字元數，確保總 prompt 不超過 n_ctx
     _MAX_TEXT_CHARS: int = 800
 
     def __init__(
@@ -234,8 +234,8 @@ class _LLMReviewer:
             from llama_cpp import Llama
         except ImportError as e:
             raise RuntimeError(
-                "未安装 llama-cpp-python。\n"
-                "请在 conda 环境中安装：\n"
+                "未安裝 llama-cpp-python。\n"
+                "請先安裝：\n"
                 "  CMAKE_ARGS='-DGGML_CUDA=on' "
                 "pip install llama-cpp-python==0.3.23 --force-reinstall --no-cache-dir"
             ) from e
@@ -254,12 +254,12 @@ class _LLMReviewer:
         self._lock = Lock()
 
     def _build_prompt(self, messages: list[dict]) -> str:
-        """构建 ChatML 格式的 prompt。"""
+        """構建 ChatML 格式的 prompt。"""
         chunks = []
         for m in messages:
             role    = m.get("role", "user")
             content = m.get("content", "")
-            # 在 user 段注入 /no_think 关闭思维链输出
+            # 在 user 段注入 /no_think 關閉思維鏈輸出
             if role == "user" and "/no_think" not in content:
                 content = "/no_think\n\n" + content
             chunks.append(f"<|im_start|>{role}\n{content}<|im_end|>")
@@ -275,23 +275,23 @@ class _LLMReviewer:
         all_probs: Optional[dict[str, float]] = None,
     ) -> tuple[str, str]:
         """
-        让 LLM 判断正确分类。
+        讓 LLM 判斷正確分類。
 
-        参数
+        參數
         ----
         all_probs : dict | None
-            分类器各类别概率，传入后 prompt 中会展示 top-3 以辅助 LLM 判断。
+            分類器各類別機率，傳入後 prompt 中會展示 top-3 以輔助 LLM 判斷。
 
-        返回: (matched_label, raw_output)
-          - matched_label: 从 valid_labels 中匹配的标签（匹配失败时返回 classifier_pred）
-          - raw_output:    LLM 原始输出文字
+        回傳: (matched_label, raw_output)
+          - matched_label: 從 valid_labels 中匹配的標籤（匹配失敗時回傳 classifier_pred）
+          - raw_output:    LLM 原始輸出文字
         """
-        # 截断过长文本，防止 prompt 超出 n_ctx
+        # 截斷過長文字，防止 prompt 超出 n_ctx
         text_truncated = text[: self._MAX_TEXT_CHARS]
         if len(text) > self._MAX_TEXT_CHARS:
             text_truncated += "…"
 
-        # 分类器 top-3 预测块
+        # 分類器 top-3 預測塊
         if all_probs:
             top3 = sorted(all_probs.items(), key=lambda x: -x[1])[:3]
             top3_block = "  " + "／".join(
@@ -300,7 +300,7 @@ class _LLMReviewer:
         else:
             top3_block = f"  {classifier_pred}"
 
-        # 使用关键词规则型提示词（若无对应模板则退回简单格式）
+        # 使用關鍵詞規則型提示詞（若無對應模板則退回簡單格式）
         template = _RULE_PROMPTS.get(main_category)
         if template:
             user_content = template.format(
@@ -308,7 +308,7 @@ class _LLMReviewer:
                 top3_block=top3_block,
             )
         else:
-            # 兜底：简单列举标签
+            # 備援：簡單列舉標籤
             label_list = "、".join(valid_labels)
             user_content = (
                 f"【報案原文】\n{text_truncated}\n\n"
@@ -335,7 +335,7 @@ class _LLMReviewer:
                 )
             raw = (result.get("choices") or [{}])[0].get("text", "").strip()
         except ValueError as e:
-            # prompt 仍超出 n_ctx（极少发生），回退到分类器结果
+            # prompt 仍超出 n_ctx（極少發生），退回到分類器結果
             raw = f"[CONTEXT_OVERFLOW: {e}]"
 
         matched = _match_label(raw, valid_labels, fallback=classifier_pred)
@@ -344,10 +344,10 @@ class _LLMReviewer:
 
 def _match_label(raw: str, valid_labels: list[str], fallback: str) -> str:
     """
-    从 LLM 原始输出中匹配最接近的合法标签。
+    從 LLM 原始輸出中匹配最接近的合法標籤。
     1. 完全匹配
     2. 子串匹配（raw 包含 label 或 label 包含 raw）
-    3. 回退到 fallback
+    3. 退回到 fallback
     """
     raw_clean = raw.strip().strip("「」『』【】\"'")
 
@@ -355,12 +355,12 @@ def _match_label(raw: str, valid_labels: list[str], fallback: str) -> str:
     if raw_clean in valid_labels:
         return raw_clean
 
-    # 子串匹配（精确包含）
+    # 子串匹配（精確包含）
     for lbl in valid_labels:
         if lbl in raw_clean or raw_clean in lbl:
             return lbl
 
-    # 去除括号等特殊字符后再次尝试
+    # 去除括號等特殊字元後再次嘗試
     raw_simple = re.sub(r"[()（）\s]", "", raw_clean)
     for lbl in valid_labels:
         lbl_simple = re.sub(r"[()（）\s]", "", lbl)
@@ -371,37 +371,37 @@ def _match_label(raw: str, valid_labels: list[str], fallback: str) -> str:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 分类器封装
+# 分類器封裝
 # ─────────────────────────────────────────────────────────────────────────────
 
 class SubCategoryClassifier:
     """
-    MacBERT 子类分类器 + LLM 复核。
+    MacBERT 子類分類器 + LLM 複核。
 
-    参数
+    參數
     ----
     main_category : str
-        主类别名称，如 "救護" 或 "火警"
+        主類別名稱，如 "救護" 或 "火警"
     model_dir : str
-        MacBERT 子类模型目录（含 label_map.json）
+        MacBERT 子類模型目錄（含 label_map.json）
     llm_model_path : str | None
-        GGUF 模型路径。为 None 时禁用 LLM 复核。
+        GGUF 模型路徑。為 None 時禁用 LLM 複核。
     confidence_threshold : float
-        分类器置信度低于此值时才考虑触发 LLM（默认 0.90）。
-        设为 1.0 则对所有高频误判类别都触发，无论置信度高低。
+        分類器信心值低於此值時才考慮觸發 LLM（預設 0.90）。
+        設為 1.0 則對所有高頻誤判類別都觸發，無論信心值高低。
     max_len : int
-        MacBERT 最大输入长度（与训练时一致）
+        MacBERT 最大輸入長度（與訓練時一致）
     device : str | None
-        "cuda" / "cpu"，默认自动检测
+        "cuda" / "cpu"，預設自動檢測
     llm_n_gpu_layers : int
-        LLM GPU 卸载层数，-1 表示全部卸载到 GPU
+        放到 GPU 的 LLM 層數，-1 表示全部放到 GPU
     llm_verbose : bool
-        是否打印 LLM 调试信息
+        是否印出 LLM 除錯資訊
 
     注意
     ----
-    LLM 内部 n_ctx 默认 4096。输入文本超过 800 字符时会自动截断以防止
-    prompt 超出上下文窗口；极端情况下仍溢出时会回退到分类器结果。
+    LLM 內部 n_ctx 預設 4096。輸入文字超過 800 字元時會自動截斷以防止
+    prompt 超出上下文視窗；極端情況下仍溢位時會退回到分類器結果。
     """
 
     def __init__(
@@ -420,7 +420,7 @@ class SubCategoryClassifier:
         self.max_len              = max_len
         self.device               = device or ("cuda" if torch.cuda.is_available() else "cpu")
 
-        # 加载 MacBERT 分类器
+        # 載入 MacBERT 分類器
         label_map_path = os.path.join(model_dir, "label_map.json")
         if not os.path.isfile(label_map_path):
             raise FileNotFoundError(f"label_map.json 不存在: {label_map_path}")
@@ -434,10 +434,10 @@ class SubCategoryClassifier:
         self._model     = AutoModelForSequenceClassification.from_pretrained(model_dir)
         self._model.eval().to(self.device)
 
-        # LLM 触发集合（当前主类别的高频误判预测标签）
+        # LLM 觸發集合（當前主類別的高頻誤判預測標籤）
         self._trigger_labels = _LLM_TRIGGER_LABELS.get(main_category, set())
 
-        # 加载 LLM（可选）
+        # 載入 LLM（可選）
         self._llm: Optional[_LLMReviewer] = None
         if llm_model_path:
             self._llm = _LLMReviewer(
@@ -446,13 +446,13 @@ class SubCategoryClassifier:
                 verbose=llm_verbose,
             )
 
-    # ── 内部推理 ──────────────────────────────────────────────────────────────
+    # ── 內部推理 ──────────────────────────────────────────────────────────────
 
     def _classifier_infer(
         self, texts: list[str]
     ) -> list[tuple[str, float, dict[str, float]]]:
         """
-        批量推理，返回 [(pred_label, confidence, all_probs), ...]。
+        批次推理，回傳 [(pred_label, confidence, all_probs), ...]。
         """
         inputs = self._tokenizer(
             texts,
@@ -475,27 +475,27 @@ class SubCategoryClassifier:
             results.append((pred_label, confidence, all_probs))
         return results
 
-    # ── 公开接口 ──────────────────────────────────────────────────────────────
+    # ── 公開介面 ──────────────────────────────────────────────────────────────
 
     def predict(self, text: str) -> PredictionResult:
-        """对单条文本进行分类（含 LLM 复核）。"""
+        """對單條文字進行分類（含 LLM 複核）。"""
         results = self.predict_batch([text])
         return results[0]
 
     def predict_batch(self, texts: list[str]) -> list[PredictionResult]:
         """
-        批量分类（含 LLM 复核）。
-        分类器阶段全量批次；LLM 阶段仅对触发条件成立的样本逐条调用。
+        批次分類（含 LLM 複核）。
+        分類器階段全量批次；LLM 階段僅對觸發條件成立的樣本逐條呼叫。
         """
         if not texts:
             return []
 
-        # Step 1: 分类器批量推理
+        # Step 1: 分類器批次推理
         cls_results = self._classifier_infer(texts)
 
-        # Step 2: 对每条结果判断是否触发 LLM
-        # 触发条件：pred_label 属于高频误判集合，且置信度低于阈值
-        # 若 confidence_threshold=1.0，则只要在触发集合中就必触发（不看置信度）
+        # Step 2: 對每條結果判斷是否觸發 LLM
+        # 觸發條件：pred_label 屬於高頻誤判集合，且信心值低於門檻值
+        # 若 confidence_threshold=1.0，則只要在觸發集合中就必觸發（不看信心值）
         output = []
         for text, (pred_label, conf, all_probs) in zip(texts, cls_results):
             llm_triggered = False
@@ -534,21 +534,21 @@ class SubCategoryClassifier:
 
     @property
     def valid_labels(self) -> list[str]:
-        """返回该分类器支持的所有标签列表。"""
+        """回傳該分類器支援的所有標籤列表。"""
         return list(self._valid_labels)
 
     @property
     def trigger_labels(self) -> set[str]:
-        """返回会触发 LLM 复核的预测标签集合。"""
+        """回傳會觸發 LLM 複核的預測標籤集合。"""
         return set(self._trigger_labels)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 便捷函数：同时管理救護和火警两个分类器
+# 便捷函式：同時管理救護和火警兩個分類器
 # ─────────────────────────────────────────────────────────────────────────────
 
 class _ClassifierRegistry:
-    """懒加载并缓存多个 SubCategoryClassifier 实例。"""
+    """懶載入並快取多個 SubCategoryClassifier 實例。"""
 
     def __init__(self):
         self._registry: dict[str, SubCategoryClassifier] = {}
@@ -567,7 +567,7 @@ class _ClassifierRegistry:
 
 
 def build_classifiers(
-    models_base: str = "/root/autodl-tmp/models/",
+    models_base: str = "models/",
     llm_model_path: Optional[str] = None,
     confidence_threshold: float = 1.0,
     device: Optional[str] = None,
@@ -576,18 +576,18 @@ def build_classifiers(
     enable_llm: bool = False,
 ) -> _ClassifierRegistry:
     """
-    一次性构建救護和火警两个分类器并注册到 registry。
+    一次性構建救護和火警兩個分類器並註冊到 registry。
 
-    参数
+    參數
     ----
     models_base : str
-        模型根目录（含 TW-119-BERT-sub_救護/ 和 TW-119-BERT-sub_火警/）
+        模型根目錄（含 TW-119-BERT-sub_救護/ 和 TW-119-BERT-sub_火警/）
     llm_model_path : str | None
-        GGUF 模型路径；设为 None 或 enable_llm=False 时禁用 LLM
+        GGUF 模型路徑；設為 None 或 enable_llm=False 時禁用 LLM
     confidence_threshold : float
-        置信度阈值，低于此值时触发 LLM 复核
+        信心值門檻值，低於此值時觸發 LLM 複核
     enable_llm : bool
-        是否启用 LLM 复核（方便快速切换纯分类器模式）
+        是否啟用 LLM 複核（方便快速切換純分類器模式）
     """
     _MODEL_DIRS = {
         "救護": "TW-119-BERT-sub_救護",
@@ -613,11 +613,11 @@ def build_classifiers(
                 llm_verbose=llm_verbose,
             )
             registry.register(clf)
-            print(f"[build_classifiers] 已加载: {main_cat}  "
-                  f"({len(clf.valid_labels)} 类, "
-                  f"LLM触发标签: {sorted(clf.trigger_labels)})")
+            print(f"[build_classifiers] 已載入: {main_cat}  "
+                  f"({len(clf.valid_labels)} 類, "
+                  f"LLM觸發標籤: {sorted(clf.trigger_labels)})")
         except Exception as e:
-            print(f"[build_classifiers] 跳过 {main_cat}: {e}")
+            print(f"[build_classifiers] 跳過 {main_cat}: {e}")
 
     return registry
 
@@ -628,19 +628,19 @@ def predict_119(
     registry: _ClassifierRegistry,
 ) -> Optional[PredictionResult]:
     """
-    便捷函数：对单条文本做子类预测。
+    便捷函式：對單條文字做子類預測。
 
-    参数
+    參數
     ----
     text : str
-        报案语音转文字
+        報案語音轉文字
     main_category : str
-        已知的主类别（如 "救護" 或 "火警"）
+        已知的主類別（如 "救護" 或 "火警"）
     registry : _ClassifierRegistry
-        由 build_classifiers() 创建的分类器注册表
+        由 build_classifiers() 建立的分類器註冊表
 
-    返回
+    回傳
     ----
-    PredictionResult 或 None（若主类别无对应分类器）
+    PredictionResult 或 None（若主類別無對應分類器）
     """
     return registry.predict(text, main_category)

@@ -113,12 +113,12 @@ LLM_TEMPERATURE = float(os.environ.get("LLM_TEMPERATURE", "0.1"))
 # 119 主/子 BERT 分類器
 ENABLE_MAIN_CLASSIFIER = os.environ.get("ENABLE_MAIN_CLASSIFIER", "1") == "1"
 ENABLE_SUB_CLASSIFIER = os.environ.get("ENABLE_SUB_CLASSIFIER", "1") == "1"
-# 119 BERT 模型根目錄（vendor 預設 /root/autodl-tmp/models/，我們放在 ai/ 下）
+# 119 BERT 模型根目錄（vendor 預設 models/，我們放在 ai/ 下）
 BERT_MODELS_BASE = os.environ.get(
     "BERT_MODELS_BASE",
     "/home/taiyan/project/nlp_cyberon_server/ai/",
 )
-# BERT 跑 CPU 還是 GPU；預設 CPU，顯存留給 vLLM。
+# BERT 跑 CPU 還是 GPU；預設 CPU，顯示卡記憶體留給 vLLM。
 BERT_DEVICE = os.environ.get("BERT_DEVICE", "cpu")
 
 # 案件結構化 JSON log 寫出位置
@@ -141,7 +141,7 @@ OBSERVE_IDLE_CLOSE_S = float(os.environ.get("OBSERVE_IDLE_CLOSE_S", "900"))
 _shared_llm_extractor: Optional[Any] = None
 try:
     from llm_extractor_119 import LLMExtractor119
-    print("⏳ 連接 vLLM（不在此進程載入權重）…", flush=True)
+    print("⏳ 連接 vLLM（不在此程序載入權重）…", flush=True)
     _shared_llm_extractor = LLMExtractor119(temperature=LLM_TEMPERATURE)
     print(
         f"✅ vLLM extractor 就緒 model={_shared_llm_extractor._server_model}",
@@ -322,7 +322,7 @@ class QueuedIO119(DialogueIO):
         self._sess.last_activity = time.monotonic()
         self._sess._engine_ready.clear()
         if text != END_FLOW_SENTINEL:
-            print(f"[SOP119 {self._sess.sess_id[:8]}] 報警人：{text}", flush=True)
+            print(f"[SOP119 {self._sess.sess_id[:8]}] 報案人：{text}", flush=True)
         return text
 
     def emit(self, event: Dict[str, Any]) -> None:
@@ -386,7 +386,7 @@ def _rewrite_case_log(sess: Session) -> None:
 # "agent" 是 /observe 專用的新 role：橋接後接手的真人受理員。
 _ROLE_LABELS_119 = {
     "assistant": "受理員",
-    "caller":    "報警人",
+    "caller":    "報案人",
     "agent":     "真人受理員",
 }
 
@@ -431,8 +431,8 @@ def _regenerate_summary(sess: Session) -> Optional[str]:
 
     with engine._case_lock:
         lines = _transcript_lines_for_summary(case, OBSERVE_SUMMARY_MAX_TURNS)
-        # 規則備援吃的是「未標註角色的報警人原話」：它沒欄位可用時會直接拿
-        # 最後一句當摘要，餵標註過的全角色 lines 會抓到 AI 或受理員的問句。
+        # 規則備援吃的是「未標註角色的報案人原話」：它沒欄位可用時會直接拿
+        # 最後一句當摘要，餵標註過的全形色 lines 會抓到 AI 或受理員的問句。
         caller_texts = case.caller_texts()[-OBSERVE_SUMMARY_MAX_TURNS:]
         filled = case.filled_fields_for_summary()
     if not lines and not filled:
@@ -666,7 +666,7 @@ def new_session(payload: Optional[SessionNewPayload] = Body(default=None)):
 
 @app.post("/session/{sess_id}/input")
 def push_input(sess_id: str, payload: InputPayload):
-    """餵一句報警人文字。回到下一個 hear_text 或 done 才 return。"""
+    """餵一句報案人文字。回到下一個 hear_text 或 done 才 return。"""
     with _sessions_lock:
         sess = _sessions.get(sess_id)
         if sess is not None:

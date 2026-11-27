@@ -18,9 +18,9 @@ from typing import Dict
 LABELS: Dict[str, str] = {
     # 分類結果
     "main_category": "主類別",
-    "main_conf": "主類置信度",
+    "main_conf": "主類信心值",
     "sub_category": "次案類",
-    "sub_conf": "子類置信度",
+    "sub_conf": "子類信心值",
     "suspected_sub_category": "疑似次案類",
     "level": "派遣等級",
     # 地址
