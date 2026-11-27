@@ -1,7 +1,7 @@
 """
 classifier_with_llm.py
 ━━━━━━━━━━━━━━━━━━━━━━
-MacBERT 分層分類 + LLM 複核 純函式庫
+BERT 分層分類 + LLM 複核 純函式庫
 
 適用模型:
   - 分類器: models/TW-119-BERT-sub_救護/
@@ -376,21 +376,21 @@ def _match_label(raw: str, valid_labels: list[str], fallback: str) -> str:
 
 class SubCategoryClassifier:
     """
-    MacBERT 子類分類器 + LLM 複核。
+    BERT 子類分類器 + LLM 複核。
 
     參數
     ----
     main_category : str
         主類別名稱，如 "救護" 或 "火警"
     model_dir : str
-        MacBERT 子類模型目錄（含 label_map.json）
+        BERT 子類模型目錄（含 label_map.json）
     llm_model_path : str | None
         GGUF 模型路徑。為 None 時禁用 LLM 複核。
     confidence_threshold : float
         分類器信心值低於此值時才考慮觸發 LLM（預設 0.90）。
         設為 1.0 則對所有高頻誤判類別都觸發，無論信心值高低。
     max_len : int
-        MacBERT 最大輸入長度（與訓練時一致）
+        BERT 最大輸入長度（與訓練時一致）
     device : str | None
         "cuda" / "cpu"，預設自動檢測
     llm_n_gpu_layers : int
@@ -420,7 +420,7 @@ class SubCategoryClassifier:
         self.max_len              = max_len
         self.device               = device or ("cuda" if torch.cuda.is_available() else "cpu")
 
-        # 載入 MacBERT 分類器
+        # 載入 BERT 分類器
         label_map_path = os.path.join(model_dir, "label_map.json")
         if not os.path.isfile(label_map_path):
             raise FileNotFoundError(f"label_map.json 不存在: {label_map_path}")

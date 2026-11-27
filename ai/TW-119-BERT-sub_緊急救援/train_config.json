@@ -1,9 +1,9 @@
 {
   "main_category": "緊急救援",
-  "source_jsonl": "/root/autodl-tmp/119_20260609stt_case_public.jsonl",
-  "data_dir": "/root/autodl-tmp/119_sub_v2_data",
-  "base_model": "/root/autodl-tmp/models/chinese-macbert-base",
-  "output_dir": "/root/autodl-tmp/models/TW-119-BERT-sub_緊急救援_v2",
+  "source_jsonl": "${TRAIN_ROOT}/119_20260609stt_case_public.jsonl",
+  "data_dir": "${TRAIN_ROOT}/119_sub_v2_data",
+  "base_model": "${TRAIN_ROOT}/models/chinese-macbert-base",
+  "output_dir": "${TRAIN_ROOT}/models/TW-119-BERT-sub_緊急救援_v2",
   "n_records": 1104,
   "n_labels": 8,
   "distribution": {

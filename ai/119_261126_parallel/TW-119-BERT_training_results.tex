@@ -22,15 +22,15 @@
 
 \section{概述}
 
-本報告彙總臺灣119報案受理語音轉寫文本（STT）的分層分類模型訓練結果。系統採用兩階段分類架構：
+本報告彙總臺灣119報案受理語音轉寫文字（STT）的分層分類模型訓練結果。系統採用兩階段分類架構：
 \begin{itemize}
-  \item \textbf{主分類模型}（\texttt{TW-119-BERT\_main}）：將報案文本劃分為6個主類別；
+  \item \textbf{主分類模型}（\texttt{TW-119-BERT\_main}）：將報案文字劃分為6個主類別；
   \item \textbf{次分類模型}（\texttt{TW-119-BERT-sub\_*}）：在各主類別內部進一步細分子類別。
 \end{itemize}
 
-基座模型為 \textbf{Chinese MacBERT-Base}（\texttt{hfl/chinese-macbert-base}），採用 \texttt{BertForSequenceClassification} 進行微調。訓練腳本為 \texttt{train\_hierarchical.py}，數據按 8:1:1 分層劃分為訓練集、驗證集與測試集（\texttt{random\_state=42}）。
+基座模型為 \textbf{Chinese BERT-Base}（\texttt{chinese-macbert-base}），採用 \texttt{BertForSequenceClassification} 進行微調。訓練腳本為 \texttt{train\_hierarchical.py}，資料按 8:1:1 分層劃分為訓練集、驗證集與測試集（\texttt{random\_state=42}）。
 
-\section{訓練配置}
+\section{訓練設定}
 
 \begin{table}[htbp]
   \centering
@@ -40,7 +40,7 @@
     \toprule
     參數 & 取值 \\
     \midrule
-    基座模型 & Chinese MacBERT-Base \\
+    基座模型 & Chinese BERT-Base \\
     最大序列長度 & 128 \\
     批大小（訓練/評估） & 64 / 128 \\
     訓練輪數 & 5 \\
@@ -55,15 +55,15 @@
   \end{tabular}
 \end{table}
 
-\section{訓練數據集概況}
+\section{訓練資料集概況}
 
-訓練數據來源於清洗後的119報案 STT 文本，存放於 \texttt{/root/autodl-tmp/119data/all\_category\_splits\_cleaned/}，共23個子類別 JSON 檔案，合計 \textbf{303,738} 條記錄。每條記錄包含 \texttt{stt\_text}（文本）、\texttt{main\_category}（主類別）與 \texttt{sub\_category}（子類別）欄位。
+訓練資料來源於清洗後的119報案 STT 文字，存放於 \texttt{\$\{TRAIN\_ROOT\}/119data/all\_category\_splits\_cleaned/}，共23個子類別 JSON 檔案，合計 \textbf{303,738} 條記錄。每條記錄包含 \texttt{stt\_text}（文字）、\texttt{main\_category}（主類別）與 \texttt{sub\_category}（子類別）欄位。
 
 \subsection{主類別分佈}
 
 \begin{table}[htbp]
   \centering
-  \caption{訓練數據集主類別樣本分佈}
+  \caption{訓練資料集主類別樣本分佈}
   \label{tab:main-dist}
   \begin{tabular}{lrrr}
     \toprule
@@ -81,15 +81,15 @@
   \end{tabular}
 \end{table}
 
-\subsection{主分類模型數據劃分}
+\subsection{主分類模型資料劃分}
 
 \begin{table}[htbp]
   \centering
-  \caption{主分類模型（TW-119-BERT\_main）數據集劃分}
+  \caption{主分類模型（TW-119-BERT\_main）資料集劃分}
   \label{tab:main-split}
   \begin{tabular}{lrr}
     \toprule
-    數據集 & 樣本數 & 比例 \\
+    資料集 & 樣本數 & 比例 \\
     \midrule
     訓練集 & 242,990 & 80.0\% \\
     驗證集 &  30,374 & 10.0\% \\
@@ -154,11 +154,11 @@
   \item \textbf{災害}樣本量極少（215條），未單獨訓練次分類模型。
 \end{itemize}
 
-\subsection{次分類模型數據劃分}
+\subsection{次分類模型資料劃分}
 
 \begin{table}[htbp]
   \centering
-  \caption{各次分類模型數據集劃分}
+  \caption{各次分類模型資料集劃分}
   \label{tab:sub-split}
   \begin{tabular}{lrrrr}
     \toprule
@@ -306,11 +306,11 @@
 \section{結果分析}
 
 \begin{enumerate}
-  \item \textbf{主分類表現優異}：在極度不平衡的數據分佈下（救護佔91\%），主分類模型整體準確率達 97.34\%，對救護、檢舉投訴、火警等大類識別穩定。
+  \item \textbf{主分類表現優異}：在極度不平衡的資料分佈下（救護佔91\%），主分類模型整體準確率達 97.34\%，對救護、檢舉投訴、火警等大類識別穩定。
   \item \textbf{少數類識別仍有挑戰}：主分類中「緊急救援」與「其他案類」的 F1 分別為 0.72 與 0.76，是主要的誤分來源；「災害」樣本極少（測試集僅21條），指標波動較大。
   \item \textbf{次分類難度因主類而異}：救護含9個子類且部分長尾類別（其它、割腕、打架受傷）樣本稀少，整體準確率 81.46\%；火警次分類準確率 73.76\%，「查看案件」與「集合住宅」存在一定混淆。
   \item \textbf{表現最佳的次分類模型}：其他案類（97.52\%）與緊急救援（88.84\%）次分類模型在各自測試集上表現較好。
-  \item \textbf{未訓練次分類的主類}：檢舉投訴（僅1子類）與災害（數據量不足）直接由主分類結果確定子類別。
+  \item \textbf{未訓練次分類的主類}：檢舉投訴（僅1子類）與災害（資料量不足）直接由主分類結果確定子類別。
 \end{enumerate}
 
 \section{模型檔案路徑}
@@ -324,11 +324,11 @@
     \toprule
     模型 & 路徑 \\
     \midrule
-    主分類 & \texttt{/root/autodl-tmp/models/TW-119-BERT\_main/} \\
-    救護次分類 & \texttt{/root/autodl-tmp/models/TW-119-BERT-sub\_救護/} \\
-    火警次分類 & \texttt{/root/autodl-tmp/models/TW-119-BERT-sub\_火警/} \\
-    緊急救援次分類 & \texttt{/root/autodl-tmp/models/TW-119-BERT-sub\_緊急救援/} \\
-    其他案類次分類 & \texttt{/root/autodl-tmp/models/TW-119-BERT-sub\_其他案類/} \\
+    主分類 & \texttt{\$\{TRAIN\_ROOT\}/models/TW-119-BERT\_main/} \\
+    救護次分類 & \texttt{\$\{TRAIN\_ROOT\}/models/TW-119-BERT-sub\_救護/} \\
+    火警次分類 & \texttt{\$\{TRAIN\_ROOT\}/models/TW-119-BERT-sub\_火警/} \\
+    緊急救援次分類 & \texttt{\$\{TRAIN\_ROOT\}/models/TW-119-BERT-sub\_緊急救援/} \\
+    其他案類次分類 & \texttt{\$\{TRAIN\_ROOT\}/models/TW-119-BERT-sub\_其他案類/} \\
     \bottomrule
   \end{tabular}
 \end{table}

@@ -1,6 +1,6 @@
 {
   "main_category": "火警",
-  "output_dir": "/root/autodl-tmp/models/TW-119-BERT-sub_火警_v5",
+  "output_dir": "${TRAIN_ROOT}/models/TW-119-BERT-sub_火警_v5",
   "n_labels": 21,
   "label2id": {
     "倉庫": 0,

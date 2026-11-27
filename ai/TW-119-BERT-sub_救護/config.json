@@ -1,5 +1,5 @@
 {
-  "_name_or_path": "/root/autodl-tmp/models/chinese-macbert-base",
+  "_name_or_path": "TW-119-BERT-sub_救護",
   "architectures": [
     "BertForSequenceClassification"
   ],

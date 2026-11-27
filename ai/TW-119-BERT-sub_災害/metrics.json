@@ -1,6 +1,6 @@
 {
   "main_category": "災害",
-  "output_dir": "/home/cvmax/autodl-tmp/models/TW-119-BERT-sub_災害",
+  "output_dir": "${TRAIN_ROOT}/models/TW-119-BERT-sub_災害",
   "n_labels": 16,
   "distribution": {
     "路樹傾倒": 80,

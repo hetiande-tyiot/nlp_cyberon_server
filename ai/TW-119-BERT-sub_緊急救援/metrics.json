@@ -1,6 +1,6 @@
 {
   "main_category": "緊急救援",
-  "output_dir": "/root/autodl-tmp/models/TW-119-BERT-sub_緊急救援_v2",
+  "output_dir": "${TRAIN_ROOT}/models/TW-119-BERT-sub_緊急救援_v2",
   "n_labels": 8,
   "distribution": {
     "其他": 513,

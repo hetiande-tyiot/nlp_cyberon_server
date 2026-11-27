@@ -1,5 +1,5 @@
 """
-MacBERT 分層分類推理 Pipeline
+BERT 分層分類推理 Pipeline
 
 層次:
   文字 → 主類別模型 → 子類別模型 → 最終結果
@@ -270,7 +270,7 @@ class HierarchicalClassifier:
 def main():
     import argparse
 
-    parser = argparse.ArgumentParser(description="MacBERT 分層分類推理")
+    parser = argparse.ArgumentParser(description="BERT 分層分類推理")
     parser.add_argument(
         "--text", type=str, default=None,
         help="單條文字推理（與 --input_file 二選一）",

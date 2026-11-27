@@ -3107,7 +3107,7 @@ class SopEngine119:
             self.case.sub_conf = 1.0
 
     def _refresh_hard_subcategory_only(self) -> None:
-        """緊急救援、其他案類、檢舉投訴只跑硬規則，不叫子類 MacBERT。"""
+        """緊急救援、其他案類、檢舉投訴只跑硬規則，不叫子類 BERT。"""
         if self.case.main_category not in ("緊急救援", "其他案類", "檢舉投訴"):
             return
         # 跟分類器一樣不看問地址的回答，地址裡的字（例如「環河路」的河）才不會撞到關鍵字
@@ -3394,7 +3394,7 @@ class SopEngine119:
                 self._model_caller_text(text), main_cat,
             )
             if hard_cat:
-                # 硬規則命中就不把次案類交給 MacBERT 改寫。
+                # 硬規則命中就不把次案類交給 BERT 改寫。
                 if hard_cat != current:
                     self._commit_hard_subcategory(hard_cat)
                     self._switch_subcategory(

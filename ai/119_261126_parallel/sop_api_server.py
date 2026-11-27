@@ -144,7 +144,7 @@ try:
     print("⏳ 連接 vLLM（不在此程序載入權重）…", flush=True)
     _shared_llm_extractor = LLMExtractor119(temperature=LLM_TEMPERATURE)
     print(
-        f"✅ vLLM extractor 就緒 model={_shared_llm_extractor._server_model}",
+        "✅ vLLM extractor 就緒",
         flush=True,
     )
 except Exception as exc:  # noqa: BLE001
