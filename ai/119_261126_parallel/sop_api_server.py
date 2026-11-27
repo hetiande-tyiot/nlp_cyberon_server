@@ -25,7 +25,7 @@ API 介面（與 119_0625_code 版相同 endpoint 設計）：
   - case 序列化改用 CaseInfo119.to_dict()
   - 輸出 queue 是 typed events（chat / case_update / classification / stage_update / stopped / error）
     `/input` 回應同時給 `outputs: [string]`（過濾出 assistant chat）跟 `events: [dict]`（完整事件）
-  - 抽取走本機 vLLM 的 Qwen3.6-35B-A3B-FP8（VLLM_BASE_URL / VLLM_MODEL）
+  - 抽取走本機 vLLM（VLLM_BASE_URL / VLLM_MODEL）
 
 相對 119_0721_v2 的差異（119_0724_add_2maincategory）：
   - 新增「火警」「緊急救援」兩個主類別的完整 SOP 流程（handlers/火警通用.py、緊急救援通用.py）
@@ -107,7 +107,7 @@ from sop_119_engine import (
     TransferToHumanError,
 )
 
-# 抽取只連 vLLM 上的 Qwen3.6-35B-A3B-FP8，不載入 GGUF。
+# 抽取只連 vLLM 上的模型，不載入 GGUF。
 LLM_TEMPERATURE = float(os.environ.get("LLM_TEMPERATURE", "0.1"))
 
 # 119 主/子 BERT 分類器
@@ -141,7 +141,7 @@ OBSERVE_IDLE_CLOSE_S = float(os.environ.get("OBSERVE_IDLE_CLOSE_S", "900"))
 _shared_llm_extractor: Optional[Any] = None
 try:
     from llm_extractor_119 import LLMExtractor119
-    print("⏳ 連接 vLLM（Qwen3.6-35B-A3B-FP8，不在此進程載入權重）…", flush=True)
+    print("⏳ 連接 vLLM（不在此進程載入權重）…", flush=True)
     _shared_llm_extractor = LLMExtractor119(temperature=LLM_TEMPERATURE)
     print(
         f"✅ vLLM extractor 就緒 model={_shared_llm_extractor._server_model}",

@@ -245,7 +245,6 @@ class _LLMReviewer:
 
         self._llm = Llama(
             model_path=model_path,
-            chat_format="qwen",
             n_ctx=n_ctx,
             n_gpu_layers=n_gpu_layers,
             verbose=verbose,

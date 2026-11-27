@@ -3,7 +3,7 @@ llm_extractor_119.py
 ━━━━━━━━━━━━━━━━━━━━
 119 報案受理 — LLM 結構化抽取器
 
-後端：vLLM 的 /v1/chat/completions，模型為 Qwen3.6-35B-A3B-FP8。抽取不載入 GGUF。
+後端：vLLM 的 /v1/chat/completions。抽取不載入 GGUF。
 
 對外介面
 --------
@@ -80,9 +80,6 @@ from fire_tab_map_119 import (
 DEFAULT_MODEL_PATH = (
     "/root/autodl-tmp/models/TW-119-Model/TW-119-Model.gguf"
 )
-# vLLM 后端不加载权重，只把这个路径当作 served model 名。
-# 与 `vllm serve <目录>` 不写 --served-model-name 时的默认名一致。
-DEFAULT_VLLM_MODEL = "/home/cvmax/autodl-tmp/models/Qwen3.6-35B-A3B-FP8"
 DEFAULT_VLLM_BASE_URL = "http://127.0.0.1:8000/v1"
 
 # ── System Prompt：抽取任務 ───────────────────────────────────────────────────
@@ -876,9 +873,13 @@ class LLMExtractor119:
         # 抽取只打 vLLM 上的 FP8。環境變數或參數若仍寫 gguf / llama-server，不採用。
         self.backend = "vllm"
         del backend, model_path, n_ctx, n_gpu_layers, verbose
+        # 要連 vLLM 上的哪個模型，一律由環境變數 VLLM_MODEL 指定（跟 vLLM 啟動時的模型資料夾路徑相同），程式裡不寫死。
+        model_name = server_model or os.environ.get("VLLM_MODEL")
+        if not model_name:
+            raise RuntimeError("沒有設定環境變數 VLLM_MODEL，不知道要連 vLLM 上的哪個模型")
         self._init_http_client(
             server_url or os.environ.get("VLLM_BASE_URL", DEFAULT_VLLM_BASE_URL),
-            server_model or os.environ.get("VLLM_MODEL", DEFAULT_VLLM_MODEL),
+            model_name,
             server_timeout,
             server_max_connections,
             ensure_v1=True,

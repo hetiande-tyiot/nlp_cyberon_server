@@ -1,6 +1,6 @@
 """評測 `LLMExtractor119.consolidate_address` 對真實通話的地址判讀。
 
-用法（抽取打本機 vLLM 的 Qwen3.6-35B-A3B-FP8，不載入 GGUF）：
+用法（抽取打本機 vLLM，不載入 GGUF；要先設定環境變數 VLLM_MODEL）：
     ADDRCHECK_API_URL=… ADDRCHECK_API_TOKEN=… \
       PYTHONPATH=. python scripts/eval_consolidate_address.py
 
@@ -86,7 +86,7 @@ def check(address):
 def main():
     from llm_extractor_119 import LLMExtractor119
 
-    print("連接 vLLM（Qwen3.6-35B-A3B-FP8）…", flush=True)
+    print("連接 vLLM…", flush=True)
     llm = LLMExtractor119()
 
     fixture_ids = {c["id"] for c in json.load(open(FIXTURE, encoding="utf-8"))["cases"]}
