@@ -8,7 +8,7 @@ from sop_119_engine import DialogueIO, SopEngine119
 
 
 IDENTIFY_QUESTION = "請說出地址、案號、「車輛代號」、「帶隊官代號」或案類來確認案件。"
-CONTENT_QUESTION = "請說出要回報的內容(例如在哪邊燙傷?為何被燙傷？)"
+CONTENT_QUESTION = "請說出要回報的內容"
 CONTINUE_QUESTION = "請您接著說"
 CLOSING = "收到您的回報內容，謝謝."
 CONFIRM_QUESTION = "請問是14:32、新北市板橋區文化路一段100號的燒燙傷案件嗎?"
