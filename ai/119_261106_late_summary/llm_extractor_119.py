@@ -1923,7 +1923,9 @@ class LLMExtractor119:
 
         # 次案類專屬的欄位：救護、緊急救援只抽目前次案類用得到的，次案類換了就換成新的
         sub_groups = []
-        if main_category == "救護":
+        # 救護次案類還沒確定時不抽次案類欄位：全部救護欄位一起抽一次要 4 秒，拖慢每一輪回應。
+        # 次案類確定後，引擎會用整通報案人講過的話重抽一次這個次案類的欄位，前面講的不會漏掉。
+        if main_category == "救護" and sub_category:
             ems_fields = _ems_sub_fields(sub_category)
             ext_schema, ext_rules = _pick_fields(
                 rescue_ext_schema, rescue_ext_rules,
@@ -1932,7 +1934,16 @@ class LLMExtractor119:
             if ext_schema:
                 sub_groups.append((ext_schema, ext_rules))
         if main_category == "緊急救援":
-            sub_groups.extend(_emergency_sub_groups(sub_category))
+            emergency_groups = _emergency_sub_groups(sub_category)
+            # 次案類還沒確定時只抽「發生什麼事」：全部表的欄位一起抽太慢。
+            # 「發生什麼事」要留著，引擎看它有沒有抽到來決定要不要問「請描述發生什麼事需要救援？」，也拿它判次案類。
+            # 其他欄位等次案類確定後，引擎會用整通報案人講過的話重抽。
+            if not sub_category:
+                emergency_groups = [
+                    _pick_fields(schema, rules, {"incident_description"})
+                    for schema, rules in emergency_groups
+                ]
+            sub_groups.extend(emergency_groups)
 
         schema_groups = [
             (common_schema, common_rules),
