@@ -1611,7 +1611,7 @@ class LLMExtractor119:
         rescue_core_schema = {
             "breathing":            "未知|有呼吸|呼吸不正常|無呼吸|null",
             "patient_count":        "string|null",
-            "patient_gender":       "男性|女性|null",
+            "patient_gender":       "string|null",
             "patient_age":          "string|null",
             complaint_field:        "string|null",
             "medical_history":      "string|null",
@@ -1744,8 +1744,8 @@ class LLMExtractor119:
             "無呼吸（沒有呼吸、停止呼吸、呼吸停止、沒在呼吸、胸口肚子沒有起伏、肚子不動）。"
             "清醒的人喘、呼吸不順不填這裡，記在 symptoms 或 chief_complaint。沒講到 → null。\n"
             "- patient_count：需要救護的人數（例：1人、2人）。沒講到 → null。\n"
-            "- patient_gender：患者性別，只能填 男性 或 女性"
-            "（男生、男的、一位先生、阿公 → 男性；女生、女的、一位小姐、阿嬤 → 女性）。"
+            "- patient_gender：患者性別，照報案人說的記，多位患者記幾男幾女"
+            "（例：男性、女性、一男一女、兩男一女）。"
             "「我是先生／小姐」講的是報案人自己，報案人不是患者時不填。沒講到 → null。\n"
             "- patient_age：患者年齡（例：75歲左右 → 75歲）；未滿一歲記月份（例：3個月）。沒講到 → null。\n"
             + complaint_rule +
@@ -2103,7 +2103,8 @@ class LLMExtractor119:
                     and cleaned not in COMPLAINT_FIXED_ANSWERS[key]
                 ):
                     cleaned = None
-                # 緊急救援 xlsx 寫「只能填」的欄位（含跟救護共用的意識、性別、溺水狀況、墜落狀況）：
+                # 緊急救援 xlsx 寫「只能填」的欄位（含跟救護共用的意識、溺水狀況、墜落狀況；
+                # 性別 11/30 拿掉，跟年齡一樣照報案人說的記，多位患者才記得下來）：
                 # 不是選項裡的說法就不記，避免前置條件比對不到、該問的題沒問（11/06 使用者決定）
                 if (
                     cleaned

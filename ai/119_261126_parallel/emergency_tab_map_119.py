@@ -442,10 +442,10 @@ BREATHING_OPTIONS: Tuple[str, ...] = ("未知", "有呼吸", "呼吸不正常", 
 
 # xlsx 寫「只能填」的欄位：抽到選項以外的說法就不記（見 llm_extractor_119），
 # 不然前置條件比對不到（例如寫成「已經跳下」，「跳水狀況 = 已跳下」就不成立，後面該問的題都不問）。
-# 意識、性別、溺水狀況、墜落狀況跟救護共用，救護 xlsx 的參考範圍一樣。
+# 意識、溺水狀況、墜落狀況跟救護共用，救護 xlsx 的參考範圍一樣。
+# 性別不在這裡：跟年齡一樣照報案人說的記，多位患者才記得下來（使用者 11/30 決定）。
 EMERGENCY_FIXED_ANSWERS: Dict[str, Tuple[str, ...]] = {
     "consciousness_level": ("清醒", "迷迷糊糊", "沒有反應", "未知"),
-    "patient_gender": ("男性", "女性"),
     "drowning_status": (DROWNING_IN_WATER, DROWNING_NOT_VISIBLE, "已拉上岸"),
     "fall_status": (FALL_NOT_YET, "已跳下", "卡住", "已勸導離開"),
     "dive_status": (FALL_NOT_YET, DIVE_JUMPED, "已勸導離開"),
@@ -503,9 +503,9 @@ EMERGENCY_FIELD_RULES: Dict[str, Tuple[str, str]] = {
         "地址、路名不是報案人位置，不要填在這裡。沒講到 → null。",
     ),
     "patient_gender": (
-        "男性|女性|null",
-        "- patient_gender 性別：當事人性別，只能填 男性 或 女性"
-        "（男生、男的、一位先生、阿公 → 男性；女生、女的、一位小姐、阿嬤 → 女性）。"
+        "string|null",
+        "- patient_gender 性別：當事人性別，照報案人說的記，多位當事人記幾男幾女"
+        "（例：男性、女性、一男一女、兩男一女）。"
         "「我是先生／小姐」講的是報案人自己，報案人不是當事人時不填。沒講到 → null。",
     ),
     "patient_age": (
