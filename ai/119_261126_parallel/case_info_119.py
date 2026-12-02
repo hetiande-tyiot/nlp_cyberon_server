@@ -316,6 +316,8 @@ class CaseInfo119:
     # transcript 格式：[{"role": "assistant"|"caller", "text": "..."}, ...]
 
     case_summary: Optional[str] = None   # LLM 每輪更新的案情摘要
+    # 目前由誰處理這通電話："AI"（AI 受理中）／"human"（真人受理員已接手，2026-12-01）
+    model: str = "AI"
     flow_stage:   str           = "initial"
     # flow_stage 取值：
     #   initial → main_classified → 救護_location → 救護_location_confirm
@@ -411,7 +413,7 @@ class CaseInfo119:
         transcript、flow_stage 等技術欄位）。
         """
         exclude = {
-            "transcript", "flow_stage", "result",
+            "transcript", "flow_stage", "result", "model",
             "main_conf", "sub_conf", "suspected_sub_category", "address_confirmed",
             "address_validation_status", "address_suspect_error",
             "address_error_reason", "address_corrected_note", "address_reference",

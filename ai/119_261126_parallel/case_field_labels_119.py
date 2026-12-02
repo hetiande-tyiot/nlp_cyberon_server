@@ -261,5 +261,6 @@ LABELS: Dict[str, str] = {
     # 元資訊
     "case_summary": "案情摘要",
     "flow_stage": "流程階段",
+    "model": "處理模式",
     "result": "結果",
 }

@@ -87,6 +87,8 @@ import sys
 import threading
 import time
 import uuid as uuidlib
+from copy import deepcopy
+from dataclasses import fields as dc_fields
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
@@ -98,6 +100,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from case_field_labels_119 import LABELS as _CASE_FIELD_LABELS_119
+from handover_119 import sop_question_status, validate_manual_category
 from case_info_119 import CaseInfo119
 from llm_extractor_119 import build_fallback_summary
 from sop_119_engine import (
@@ -127,10 +130,13 @@ LOG_DIR = os.environ.get("LOG_DIR", "/home/taiyan/project/nlp_cyberon_server/log
 # ── /observe（轉真人後繼續更新摘要）調校參數 ─────────────────────────────
 # 摘要輸入最多取最後幾輪對話（n_ctx 4096，長通話逐字稿塞不下）
 OBSERVE_SUMMARY_MAX_TURNS = int(os.environ.get("OBSERVE_SUMMARY_MAX_TURNS", "40"))
-# 收到句子後先等這麼久，把連續湧入的句子併成一次重算
-OBSERVE_DEBOUNCE_S = float(os.environ.get("OBSERVE_DEBOUNCE_S", "2.0"))
-# 兩次重算之間的最小間隔，避免真人連珠炮把 LLM 打爆
-OBSERVE_MIN_INTERVAL_S = float(os.environ.get("OBSERVE_MIN_INTERVAL_S", "5.0"))
+# 人工接手後的批次處理（2026-12-01）：真人講話比 AI 快，不每句都跑一次 LLM。
+#   - 收到句子後先等 OBSERVE_DEBOUNCE_S，把同時湧入的句子併成一批
+#   - 兩批開始時間至少相隔 OBSERVE_MIN_INTERVAL_S（LLM 一輪約 2.8 秒，預設 3 秒）
+#   - 同一通一次只跑一批：上一批還沒跑完時進來的句子，等它跑完併成下一批，
+#     不會排隊、也不會第三句講完第一句的結果才出來
+OBSERVE_DEBOUNCE_S = float(os.environ.get("OBSERVE_DEBOUNCE_S", "0.5"))
+OBSERVE_MIN_INTERVAL_S = float(os.environ.get("OBSERVE_MIN_INTERVAL_S", "3.0"))
 # 防呆：引擎已結束、還沒收到任何 /observe 時，SSE 最多再等這麼久（等橋接接通）
 OBSERVE_GRACE_S = float(os.environ.get("OBSERVE_GRACE_S", "120"))
 # 防呆：已在 observe 中，但久無新句子也無 /hangup 時，SSE 最多再撐這麼久
@@ -245,6 +251,15 @@ class Session:
         self.summary_lock = threading.Lock()
         # 最後一次收到 /observe 的時間（time.monotonic()），0 表示從未收到
         self.last_observe_at: float = 0.0
+        # transcript 裡已經批次處理過的位置；-1 表示還沒收到 /observe
+        self.observe_cursor: int = -1
+        # 手動換案類連送多次時以最後一次為準（見 manual_update）
+        self.manual_seq: int = 0                       # 最新一個換案類請求的序號
+        self.manual_restore: Optional[tuple] = None    # 被取代那次開始前的 (案件快照, _manual_category)
+        self.manual_hold: bool = False                 # True：手動更新進行中，SSE 先不推
+        self.manual_target: Optional[tuple] = None     # 最新序號要換成的 (主案類, 次案類)
+        self.manual_pending: bool = False              # 最新序號還沒跑完
+        self.manual_last_result: Optional[tuple] = None  # (序號, 回應)：同案類連擊直接共用
         # 最後一次被任何 endpoint 碰到的時間，供 reaper 判斷閒置（見 _session_reaper_loop）
         self.last_activity: float = time.monotonic()
 
@@ -254,7 +269,8 @@ _sessions_lock = threading.Lock()
 
 # ── session 回收參數 ───────────────────────────────────────────────────────
 # 已 /hangup 的 session 再留這麼久（讓機器 A 來得及取 /result），然後回收
-SESSION_KEEP_AFTER_HANGUP_S = float(os.environ.get("SESSION_KEEP_AFTER_HANGUP_S", "300"))
+# 2026-12-01 由 300 改 1800：通話結束後受理員還可以手動啟動 AI 更新（POST /session/{id}/manual_update）
+SESSION_KEEP_AFTER_HANGUP_S = float(os.environ.get("SESSION_KEEP_AFTER_HANGUP_S", "1800"))
 # 沒 /hangup 但完全沒動靜的 session，硬性上限（機器 A 掉線沒收工的防呆）
 SESSION_IDLE_TIMEOUT_S = float(os.environ.get("SESSION_IDLE_TIMEOUT_S", "3600"))
 # reaper 掃描間隔
@@ -467,10 +483,60 @@ def _apply_summary(sess: Session, summary: Optional[str]) -> bool:
     return True
 
 
+def _engine_idle(sess: Session) -> bool:
+    """引擎沒有在處理 /input（停在等下一句，或已結束）。"""
+    return sess.done.is_set() or sess._engine_ready.is_set()
+
+
+def _take_observed_batch(sess: Session) -> tuple:
+    """取出上次處理之後 /observe 進來的句子：(報案人的話併成一段, 對應的問題, 句數)。
+
+    問題：這批第一句報案人的話之前、最近一句受理員（真人或 AI）講的話，
+    加上這批裡受理員又問的問題（真人連問好幾題時，簡短的回答才對得上是哪一題）。
+    """
+    engine = sess.engine
+    with engine._case_lock:
+        transcript = list(engine.case.transcript)
+    start = max(sess.observe_cursor, 0)
+    sess.observe_cursor = len(transcript)
+    new = transcript[start:]
+    caller_lines: List[str] = []
+    questions_after: List[str] = []
+    question: Optional[str] = None
+    for i, turn in enumerate(new):
+        if turn.get("role") == "caller" and turn.get("text"):
+            if not caller_lines:
+                for prev in reversed(transcript[: start + i]):
+                    if prev.get("role") in ("agent", "assistant") and prev.get("text"):
+                        question = prev["text"]
+                        break
+            caller_lines.append(turn["text"])
+        elif turn.get("role") in ("agent", "assistant") and turn.get("text") and caller_lines:
+            questions_after.append(turn["text"])
+    if questions_after:
+        question = "；".join(([question] if question else []) + questions_after)
+    return "\n".join(caller_lines), question, len(new)
+
+
 def _flush_summary(sess: Session) -> bool:
-    """重算並寫回摘要（同一 session 互斥）。"""
+    """處理還沒處理的 /observe 句子（欄位抽取、改判），再重算並寫回摘要（同一 session 互斥）。"""
     with sess.summary_lock:
-        return _apply_summary(sess, _regenerate_summary(sess))
+        engine = sess.engine
+        t0 = time.perf_counter()
+        n_lines = 0
+        if engine is not None and sess.observe_cursor >= 0:
+            caller_text, question, n_lines = _take_observed_batch(sess)
+            if caller_text:
+                try:
+                    engine.process_observed_batch(caller_text, question)
+                except Exception as exc:  # noqa: BLE001
+                    print(f"[SOP119 {sess.sess_id[:8]}] ⚠️  observe 批次處理失敗：{exc}", flush=True)
+        changed = _apply_summary(sess, _regenerate_summary(sess))
+        _rewrite_case_log(sess)
+        if n_lines:
+            print(f"[SOP119 {sess.sess_id[:8]}] [TIMING] observe 批次 {n_lines} 句 "
+                  f"{time.perf_counter() - t0:.2f}s", flush=True)
+        return changed
 
 
 def _summary_worker(sess: Session) -> None:
@@ -490,14 +556,20 @@ def _summary_worker(sess: Session) -> None:
             time.sleep(gap)
         if sess.closed.is_set():
             break
+        if not _engine_idle(sess):
+            # 引擎還在處理 /input（受理員剛介入那一刻），等它停下再處理，旗子留著
+            time.sleep(0.2)
+            continue
         # 清旗要在取材之前：重算期間新進來的句子會再次舉旗、下一輪處理
         sess.summary_dirty.clear()
+        started = time.monotonic()
         try:
             changed = _flush_summary(sess)
         except Exception as exc:  # noqa: BLE001
             print(f"[SOP119 {sess.sess_id[:8]}] ⚠️  observe worker 例外：{exc}", flush=True)
             changed = False
-        last_run = time.monotonic()
+        # 間隔從這批開始時算：LLM 跑了 2.8 秒，下一批只要再等 0.2 秒
+        last_run = started
         if changed:
             print(f"[SOP119 {sess.sess_id[:8]}] 📝 observe 摘要已更新", flush=True)
 
@@ -695,7 +767,10 @@ def observe_session(sess_id: str, payload: ObservePayload):
 
     - 不看 done：AI 自己判斷轉真人時引擎已結束，受理員手動介入時引擎還活著，
       兩種情況都要能用，所以這裡不擋（110 舊版擋 done 的規矩不沿用）。
-    - 不產生 AI 回覆、不設 done、不做欄位抽取（欄位轉真人後由前端人工填寫）。
+    - 不產生 AI 回覆、不設 done。
+    - 2026-12-01 起：跟 AI 受理時一樣做欄位抽取、案類改判、摘要，但不是每句都跑，
+      背景 worker 把幾句併成一批處理（見 OBSERVE_DEBOUNCE_S / OBSERVE_MIN_INTERVAL_S）。
+      案件的 model 改成 "human"，這些句子在 transcript 裡帶 "model": "human"。
     - LLM 丟到背景 worker 跑，本端點只寫 transcript 就回，不卡住通話。
     - 更新後的摘要照原路從 /session/{id}/case/stream 推出去，機器A 不必改。
     """
@@ -717,9 +792,16 @@ def observe_session(sess_id: str, payload: ObservePayload):
         raise HTTPException(status_code=500, detail="engine state lost")
 
     text = (payload.text or "").strip()
+    with sess.lock:
+        if sess.observe_cursor < 0:
+            # 第一句 /observe：之前的對話 AI 都處理過了，從這裡開始算
+            with engine._case_lock:
+                sess.observe_cursor = len(engine.case.transcript)
+            engine.mark_human_handling()
+            print(f"[SOP119 {sess.sess_id[:8]}] 👤 真人受理員接手（model=human）", flush=True)
     if text:
         with engine._case_lock:
-            engine.case.transcript.append({"role": role, "text": text})
+            engine.case.transcript.append({"role": role, "text": text, "model": "human"})
         print(f"[SOP119 {sess.sess_id[:8]}] [轉接·{role}] {text}", flush=True)
 
     sess.last_observe_at = time.monotonic()
@@ -730,6 +812,158 @@ def observe_session(sess_id: str, payload: ObservePayload):
     with engine._case_lock:
         transcript_size = len(engine.case.transcript)
     return {"accepted": True, "role": role, "transcript_size": transcript_size}
+
+
+class ManualUpdatePayload(BaseModel):
+    # 都不給：用目前的案類把整通對話重新更新一次
+    # 給了：先換成這個案類再更新（只給次案類時，主案類沿用目前的）
+    main_category: Optional[str] = None
+    sub_category: Optional[str] = None
+
+
+@app.post("/session/{sess_id}/manual_update")
+def manual_update(sess_id: str, payload: ManualUpdatePayload):
+    """
+    受理員手動啟動 AI 更新（2026-12-01）：通話處理完或人工接手後使用。
+
+    1. 先把還沒處理的人工對話（/observe 進來、批次還沒跑到的句子）處理完
+    2. 有指定案類：換成新案類；找不到這個案類時保留原案類（主、次都不動），照常做 3、4，回傳 warning。
+       換成新案類（舊案類專屬欄位清掉、同名欄位保留、LLM 把已填內容搬到新案類的欄位），
+       之後這通不再自動改判案類
+    3. 用（新的或目前的）案類把整通報案人的話再抽一次，只補空欄位；重算摘要
+    4. 回傳案件與 SOP 題目狀態（已答／還沒問到）
+
+    通話中（SSE 還開著）更新會照常推出去；通話結束後 session 保留 SESSION_KEEP_AFTER_HANGUP_S 秒可以呼叫。
+    AI 還在受理時呼叫，AI 之後就不再說話（當成真人接手）；apiserver 端會先擋掉這種情況。
+    """
+    with _sessions_lock:
+        sess = _sessions.get(sess_id)
+        if sess is not None:
+            sess.last_activity = time.monotonic()
+    if sess is None:
+        raise HTTPException(status_code=404, detail="session not found")
+    engine = sess.engine
+    if engine is None:
+        raise HTTPException(status_code=500, detail="engine state lost")
+    main = (payload.main_category or "").strip() or None
+    sub = (payload.sub_category or "").strip() or None
+    # 防呆（2026-12-02）：傳進來的案類找不到 → 整組保留原案類（主、次案類都不動），照常更新，回傳 warning。
+    # 不只換一半：主案類對、次案類找不到時，也不換主案類，避免換成沒有次案類的新主案類。
+    warning = ""
+    if sub and not main:
+        main = engine.case.main_category
+        if not main:
+            warning = f"目前還沒有主案類，只給次案類「{sub}」無法判斷，保留原案類"
+            sub = None
+    if main:
+        err = validate_manual_category(main, sub)
+        if err:
+            cur = f"{engine.case.main_category or '未定'}/{engine.case.sub_category or '未定'}"
+            warning = f"{err}；保留原案類 {cur}"
+            main = sub = None
+    if warning:
+        print(f"[SOP119 {sess.sess_id[:8]}] ⚠️  手動更新：{warning}", flush=True)
+
+    # 引擎正在處理一句 /input 時等它停下（最多 15 秒）
+    deadline = time.monotonic() + 15.0
+    while not _engine_idle(sess) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    if not _engine_idle(sess):
+        raise HTTPException(status_code=409, detail="引擎正在處理上一句，請稍後再試")
+
+    # 換案類的請求領序號；連送多次時以最後一次為準。
+    # 跟還沒跑完的最新請求是同一個案類（連擊、以為沒反應又按一次）→ 共用它的序號，不重跑
+    my_seq = 0
+    if main:
+        with sess.lock:
+            if sess.manual_pending and sess.manual_target == (main, sub):
+                my_seq = sess.manual_seq
+                print(f"[SOP119 {sess.sess_id[:8]}] 🔁 手動換案類 {main}/{sub} 重複送出，等前一次的結果", flush=True)
+            else:
+                sess.manual_seq += 1
+                my_seq = sess.manual_seq
+                sess.manual_target = (main, sub)
+                sess.manual_pending = True
+                sess.manual_hold = True
+
+    t0 = time.perf_counter()
+    with sess.summary_lock:
+        if my_seq and my_seq != sess.manual_seq:
+            # 排隊期間受理員又送了新的案類：這次不跑，交給最新那次
+            case = _current_case_dict(sess) or {}
+            print(f"[SOP119 {sess.sess_id[:8]}] ⏭️  手動換案類 {main}/{sub} 已被較新的請求取代，略過", flush=True)
+            return {
+                "superseded": True, "warning": warning, "category_changed": False,
+                "previous": {"main_category": case.get("main_category"), "sub_category": case.get("sub_category")},
+                "case": case, "sop_questions": sop_question_status(case), "elapsed_s": 0.0,
+            }
+        last = sess.manual_last_result
+        if my_seq and last is not None and last[0] == my_seq:
+            # 同一個請求已經有人跑完了（同案類連擊）：直接給同一份結果
+            return {**last[1], "duplicate": True}
+        if my_seq and sess.manual_restore is not None:
+            # 上一次換案類跑到一半就被這次取代：先還原到它開始前，再換成這次的案類
+            snap, manual_flag = sess.manual_restore
+            sess.manual_restore = None
+            with engine._case_lock:
+                for f in dc_fields(snap):
+                    if f.name != "transcript":   # 逐字稿保留現在的（期間可能有新的人工對話）
+                        setattr(engine.case, f.name, deepcopy(getattr(snap, f.name)))
+            engine._manual_category = manual_flag
+            print(f"[SOP119 {sess.sess_id[:8]}] ↩️  還原到上一次換案類之前"
+                  f"（{snap.main_category}/{snap.sub_category}）", flush=True)
+        snapshot = None
+        if my_seq:
+            with engine._case_lock:
+                snapshot = (deepcopy(engine.case), engine._manual_category)
+        old = (engine.case.main_category, engine.case.sub_category)
+        if not sess.done.is_set():
+            engine._bridged = True   # AI 不再說話
+        try:
+            if sess.observe_cursor >= 0:
+                caller_text, question, _n = _take_observed_batch(sess)
+                if caller_text:
+                    engine.process_observed_batch(caller_text, question)
+            if main:
+                engine.set_category_manually(main, sub)
+            else:
+                engine.refresh_manually()
+        except Exception as exc:  # noqa: BLE001
+            print(f"[SOP119 {sess.sess_id[:8]}] ⚠️  手動更新失敗：{exc}", flush=True)
+            if my_seq and my_seq == sess.manual_seq:
+                sess.manual_hold = False
+                sess.manual_pending = False
+            raise HTTPException(status_code=500, detail=f"手動更新失敗：{exc}")
+        _apply_summary(sess, _regenerate_summary(sess))
+        _rewrite_case_log(sess)
+        superseded = bool(my_seq) and my_seq != sess.manual_seq
+        if superseded:
+            # 跑的期間受理員又送了新的案類：留下這次開始前的狀態，最新那次會先還原再換；SSE 繼續暫停
+            sess.manual_restore = snapshot
+            print(f"[SOP119 {sess.sess_id[:8]}] ⏭️  手動換案類 {main}/{sub} 跑完時已有較新的請求，結果作廢", flush=True)
+        case = _current_case_dict(sess) or {}
+        status = sop_question_status(case)
+        elapsed = time.perf_counter() - t0
+        result = {
+            "superseded": superseded,
+            "duplicate": False,
+            "warning": warning,
+            "category_changed": bool(main) and (old != (case.get("main_category"), case.get("sub_category"))),
+            "previous": {"main_category": old[0], "sub_category": old[1]},
+            "case": case,
+            "sop_questions": status,
+            "elapsed_s": round(elapsed, 2),
+        }
+        if my_seq and not superseded:
+            # 在鎖裡記下結果：同案類連擊的那個請求一拿到鎖就能直接共用
+            sess.manual_last_result = (my_seq, result)
+            sess.manual_pending = False
+            sess.manual_hold = False
+    what = (f"換案類 {old[0]}/{old[1]} → {case.get('main_category')}/{case.get('sub_category')}"
+            if main else f"案類不變 {case.get('main_category')}/{case.get('sub_category')}")
+    print(f"[SOP119 {sess.sess_id[:8]}] ✍️  手動更新：{what}；"
+          f"待問 {len(status['pending'])} 題 [TIMING] {elapsed:.2f}s", flush=True)
+    return result
 
 
 @app.post("/session/{sess_id}/hangup")
@@ -825,7 +1059,7 @@ async def stream_case(sess_id: str):
         while True:
             case = _current_case_dict(sess)
             # case 任一欄位變動就推（不 gate，避免把過程事件整串吞掉）
-            if case is not None:
+            if case is not None and not sess.manual_hold:
                 serialized = _dumps(case)
                 if serialized != last_serialized:
                     last_serialized = serialized

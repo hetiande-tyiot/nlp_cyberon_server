@@ -631,6 +631,8 @@ class SopEngine119:
         self._case_lock   = threading.Lock()
         self._extracted_caller_count = 0
         self._bridged     = False
+        # 受理員手動指定過案類：之後不再自動改判主／次案類（2026-12-01）
+        self._manual_category = False
         self._sub_reclassify_enabled = False
         self._main_reclassify_enabled = False
         # C：意識異常情境下的「是否服藥/中毒」探問整通只問一次
@@ -743,7 +745,7 @@ class SopEngine119:
         for turn in self.case.transcript:
             role = turn.get("role")
             text = (turn.get("text") or "").strip()
-            if role == "assistant" and text:
+            if role in ("assistant", "agent") and text:
                 last_q = text
             elif role == "caller" and text:
                 pairs.append((last_q, text))
@@ -1269,6 +1271,9 @@ class SopEngine119:
             tab_for_subtype,
         )
 
+        if self._manual_category:
+            # 受理員手動指定過案類（2026-12-01）：代碼照記，次案類不跟著改
+            return
         for field, value in updates.items():
             name = subtype_name_for_code(field, value)
             if not name or name == self.case.sub_category:
@@ -2137,6 +2142,144 @@ class SopEngine119:
             "transcript_size": len(self.case.transcript),
             "case_summary": self.case.case_summary,
         }
+
+    # ── 人工接手後（2026-12-01）────────────────────────────────────────────────
+
+    def mark_human_handling(self) -> None:
+        """真人受理員接手：AI 不再說話，案件的處理模式記成 human。"""
+        self._bridged = True
+        with self._case_lock:
+            self.case.model = "human"
+
+    def process_observed_batch(self, caller_text: str, question: Optional[str]) -> None:
+        """
+        人工接手後的批次處理：把這段時間累積的報案人的話併成一次，
+        跑跟 AI 受理每輪相同的更新（_after_caller_input）：欄位抽取、地址、重要標籤、
+        主／次案類改判、火警等級。不產生對話；案類改判不拋例外（沒有流程要重來）。
+        摘要由呼叫端用含真人受理員的逐字稿另外算。
+        受理員手動換過案類後，不再自動改判案類，只抽欄位。
+        """
+        if not (caller_text or "").strip():
+            return
+        # AI 受理時最後一輪留下的確認／地址預取，跟真人的問題無關
+        self._clear_turn_llm_prefetch()
+        self._extract_all_fields_from_reply(caller_text, question=question or "")
+        if not self._manual_category:
+            try:
+                self._maybe_reclassify_main()
+            except MainCategorySwitched as sw:
+                self._debug_print("observe_main_switched", {"old": sw.old, "new": sw.new})
+            if self.case.main_category == "火警":
+                self._refresh_fire_subtype_from_bert()
+            if self.case.main_category == "災害":
+                self._refresh_disaster_subtype_from_bert()
+            if self.case.main_category in ("緊急救援", "其他案類"):
+                self._refresh_hard_subcategory_only()
+            try:
+                self._maybe_reclassify_sub()
+            except SubCategorySwitched as sw:
+                self._debug_print("observe_sub_switched", {"old": sw.old, "new": sw.new})
+        if self.case.main_category == "火警":
+            from fire_level_119 import raise_fire_level
+
+            with self._case_lock:
+                raise_fire_level(self.case)
+        self._extracted_caller_count = len(self._iter_caller_qa_pairs())
+        self._notify_case_update()
+
+    def _backfill_fields_from_transcript(self) -> None:
+        """
+        用目前的案類把整通報案人講過的話再抽一次，只補還空著的欄位（手動換案類後用）。
+        一次最多讀 600 字，較長時切段，各段同時送出。
+        """
+        if self._llm is None:
+            return
+        category = self._fields_category()
+        kwargs: Dict[str, Any] = {"main_category": category, "call_type": self.case.call_type}
+        if self.case.main_category == "火警":
+            kwargs["fire_tab"] = self.case.fire_tab
+        if category in ("救護", "緊急救援"):
+            kwargs["sub_category"] = self.case.sub_category
+        limit = self._llm._MAX_TEXT_CHARS
+        chunks: List[str] = []
+        for _question, text in self._iter_caller_qa_pairs():
+            if chunks and len(chunks[-1]) + 1 + len(text) <= limit:
+                chunks[-1] += "\n" + text
+            else:
+                chunks.append(text[:limit])
+        if not chunks:
+            return
+        from concurrent.futures import ThreadPoolExecutor
+
+        def run(chunk: str) -> Dict[str, Any]:
+            try:
+                return self._llm.extract_general_fields(chunk, **kwargs) or {}
+            except Exception as e:  # noqa: BLE001
+                self._debug_print("manual_backfill_error", e)
+                return {}
+
+        with ThreadPoolExecutor(max_workers=min(4, len(chunks))) as pool:
+            results = list(pool.map(run, chunks))
+        for extracted in results:
+            with self._case_lock:
+                self._apply_extracted_fields({
+                    k: v for k, v in extracted.items() if not self.case.is_field_filled(k)
+                })
+        self._debug_print("manual_backfill", {"category": category, "chunks": len(chunks)})
+
+    def refresh_manually(self) -> None:
+        """受理員手動啟動 AI 更新、沒換案類：用目前的案類把整通報案人的話再抽一次，只補空欄位。
+        不鎖定案類（之後人工對話仍照常自動改判）。案情摘要由呼叫端重算。"""
+        self._clear_turn_llm_prefetch()
+        self._backfill_fields_from_transcript()
+        if self.case.main_category == "火警":
+            from fire_level_119 import raise_fire_level
+
+            with self._case_lock:
+                raise_fire_level(self.case)
+        self._notify_case_update()
+
+    def set_category_manually(self, main: str, sub: Optional[str]) -> None:
+        """
+        受理員手動換案類（通話處理完或人工接手後發現 AI 判錯）：
+        - 換主案類：舊主案類專屬欄位清掉、同名欄位保留（同自動改判 _migrate_case_for_main_switch）
+        - 換次案類：照自動改判的做法清舊專屬欄、LLM 把已填內容搬到新次案類的欄位
+        - 再用新案類把整通話抽一次，只補空欄位
+        之後這通不再自動改判案類。案情摘要由呼叫端重算。
+        """
+        self._manual_category = True
+        self._clear_turn_llm_prefetch()
+        old_main = self.case.main_category
+        if main != old_main:
+            self._migrate_case_for_main_switch(old_main, main)
+            with self._case_lock:
+                self.case.main_category = main
+                self.case.main_conf = 1.0
+        if sub and sub != self.case.sub_category:
+            if main in ("救護", "火警", "緊急救援"):
+                self._switch_subcategory(self.case.sub_category, sub, 1.0, source="manual")
+            else:
+                with self._case_lock:
+                    self.case.sub_category = sub
+                    self.case.sub_conf = 1.0
+                    self.case.suspected_sub_category = None
+        elif main != old_main and main == "火警":
+            # 沒指定次案類的火警：照原話跑一次次案類判斷，定出垂片
+            self._refresh_fire_subtype_from_bert()
+        self._backfill_fields_from_transcript()
+        if self.case.main_category == "火警":
+            from fire_level_119 import raise_fire_level
+
+            with self._case_lock:
+                raise_fire_level(self.case)
+        self._emit_classification(
+            main=self.case.main_category,
+            main_conf=self.case.main_conf,
+            sub=self.case.sub_category,
+            sub_conf=self.case.sub_conf,
+            sub_source="manual",
+        )
+        self._notify_case_update()
 
     # ── 主流程 ────────────────────────────────────────────────────────────────
 
