@@ -46,6 +46,7 @@ vendor/
 *.log
 log_119/
 log_119_history/
+log_119_complaint_test/
 test_results/
 *.zip
 *.tmp
@@ -82,3 +83,5 @@ db_config_119.py
 
 # 垂片清單
 /docs/*.xlsx
+# docs 資料夾（文件、討論稿不進 repo）
+/docs/
