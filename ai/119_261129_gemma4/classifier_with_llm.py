@@ -597,8 +597,6 @@ def build_classifiers(
         "緊急救援": "TW-119-BERT-sub_緊急救援",
         # 目錄不存在就跳過；災害流程不靠子類才能問。
         "災害": "TW-119-BERT-sub_災害",
-        # 檢舉投訴子類。目錄不存在就跳過，流程改回關鍵詞。
-        "檢舉投訴": "TW-119-BERT-sub_檢舉投訴",
     }
     _llm_path = llm_model_path if enable_llm else None
 

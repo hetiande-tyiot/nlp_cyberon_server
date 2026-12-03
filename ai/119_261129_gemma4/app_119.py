@@ -268,7 +268,6 @@ _CSS = """
 
 # ─── 流程階段定義（用於右欄進度顯示）────────────────────────────────────────
 
-from complaint_flow_119 import COMPLAINT_QUESTIONS
 from disaster_flow_119 import DISASTER_QUESTIONS
 from emergency_tab_map_119 import EMERGENCY_QUESTIONS
 from fire_tab_map_119 import MODE_PASSIVE, TAB_QUESTIONS
@@ -343,14 +342,6 @@ _STAGE_LABELS: List[tuple[str, str]] = [
     ("災害_location_confirm",    "地址確認中"),
     *((item.stage, item.element) for item in DISASTER_QUESTIONS),
     ("災害_summary_confirm",     "案情摘要回填"),
-    ("檢舉投訴_location",        "確認地址"),
-    ("檢舉投訴_location_confirm", "地址確認中"),
-    *(
-        (item.stage, item.element)
-        for item in COMPLAINT_QUESTIONS
-        if item.mode != MODE_PASSIVE
-    ),
-    ("檢舉投訴_transfer",        "轉接專人"),
     ("災害_caller_info",         "收集報案人訊息"),
     ("局內回報_need",            "確認回報需求"),
     ("局內回報_location",        "取得現場地址"),
@@ -433,17 +424,6 @@ _INTERNAL_REPORT_STAGES: List[str] = [
     "局內回報_field_content", "局內回報_support_detail",
     "局內回報_support_confirm", "局內回報_more", "completed",
 ]
-_COMPLAINT_STAGES: List[str] = [
-    "initial", "main_classified",
-    "檢舉投訴_location",
-    "location_district_reask", "location_intersection_reask",
-    "location_highway_reask", "location_validating",
-    "location_validation_reask",
-    "檢舉投訴_location_confirm",
-    *(item.stage for item in COMPLAINT_QUESTIONS if item.mode != MODE_PASSIVE),
-    "檢舉投訴_transfer",
-    "completed", "human_transfer",
-]
 _REPORT_BACK_STAGES: List[str] = [
     "initial", "main_classified",
     "回報_identify", "回報_confirm", "回報_content", "回報_continue",
@@ -482,8 +462,6 @@ def _get_visible_stages(
         keys = _INTERNAL_REPORT_STAGES
     elif main_cat == "回報":
         keys = _REPORT_BACK_STAGES
-    elif main_cat == "檢舉投訴":
-        keys = _COMPLAINT_STAGES
     elif main_cat != "救護":
         keys = ["initial", "main_classified", "completed"]
     else:
@@ -964,8 +942,6 @@ def main():
                 st.success("✅ 流程已完成 — 救護車已派出")
             elif result == "report_recorded":
                 st.success("✅ 局內現場回報已記錄")
-            elif result == "complaint_recorded":
-                st.success("✅ 檢舉投訴已記錄")
             elif result == "support_dispatched":
                 st.success("✅ 支援請求已記錄，車輛已派遣")
             elif result == "ohca_transfer":

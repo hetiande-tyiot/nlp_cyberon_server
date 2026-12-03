@@ -278,18 +278,6 @@ class CaseInfo119:
     caller_contact_reason: Optional[str] = None   # valid=False 時的原因說明
     caller_salutation: Optional[str] = None  # 報案人明確選擇的稱呼（先生/小姐）
     caller_address:    Optional[str] = None  # 報案人住址（急病等次類別專用）
-    caller_email:      Optional[str] = None  # 檢舉投訴：電子信箱
-
-    # ── 檢舉投訴 ────────────────────────────────────────────────────────────
-    complaint_reason:   Optional[str] = None  # 事由，照報案人說的記
-    firework_status:    Optional[str] = None  # 持續狀態（爆竹煙火，被動）：不確定/已停止/仍在進行
-    violation_act:      Optional[str] = None  # 違規行為（爆竹煙火，被動）：不確定/燃放/販賣/儲存
-    cylinder_location:  Optional[str] = None  # 鋼瓶位置（液化石油氣鋼瓶，被動）：不確定/車上/店內/店外
-    venue_name:         Optional[str] = None  # 場所名稱（消防安全、鋼瓶、危險物品，被動）
-    complaint_time:     Optional[str] = None  # 事發時間（救護、服勤紀律，被動）
-    need_reply:         Optional[str] = None  # 需要回覆：是/否
-    reply_channel:      Optional[str] = None  # 聯絡方式：電話/電子郵件/公文/簡訊
-    complaint_extra:    Optional[str] = None  # 補充
 
     # ── 全類型通用標記 ──────────────────────────────────────────────────────
     ImportantCase: int = 0  # 0=預設, 1=一般處理, 2=緊急處理
@@ -311,6 +299,17 @@ class CaseInfo119:
     report_case_category: Optional[str] = None  # 對上案件的案類
     report_content: Optional[str] = None  # 回報內容與後續接話，依序以換行接起
     report_unit_code: Optional[str] = None  # 回報單位代號：報案人講的帶隊官或車輛代號（名單上的寫法，如「大觀6號」「南雅73」）
+
+    # ── 檢舉投訴（1113(改) xlsx，題目見 complaint_flow_119）───────────────────
+    complaint_content:    Optional[str] = None  # 投訴內容：報案人回答投訴項目與接著說的原話，依序以換行接起
+    complaint_ongoing:    Optional[str] = None  # 持續狀態（爆竹煙火）：不確定/已停止/仍在進行
+    complaint_violation:  Optional[str] = None  # 違規行為（爆竹煙火）：不確定/燃放/販賣/儲存
+    cylinder_location:    Optional[str] = None  # 鋼瓶位置（液化石油氣鋼瓶）：不確定/車上/店內/店外
+    complaint_place_name: Optional[str] = None  # 場所名稱（照報案人說的記）
+    need_reply:           Optional[str] = None  # 需要回覆：是/否
+    reply_method:         Optional[str] = None  # 聯絡方式：電話/電子郵件/公文/簡訊
+    caller_email:         Optional[str] = None  # 報案人電子信箱
+    complaint_supplement: Optional[str] = None  # 最後補充的內容
 
     # ── 元資訊 ──────────────────────────────────────────────────────────────
     transcript:   List[Dict[str, str]] = field(default_factory=list)
@@ -339,10 +338,9 @@ class CaseInfo119:
     #   → 局內回報_support_confirm → 局內回報_more → completed
     #   回報：回報_identify → 回報_confirm → 回報_content
     #   → 回報_continue（問五遍）→ completed
-    #   檢舉投訴：檢舉投訴_location → 檢舉投訴_location_confirm → 檢舉投訴-事由
-    #   → 檢舉投訴-報案人 → 檢舉投訴-電子信箱 → 檢舉投訴-需要回覆
-    #   → 檢舉投訴-聯絡方式 → 檢舉投訴-補充 → completed
-    #   次案類是救護時：檢舉投訴_transfer → human_transfer
+    #   檢舉投訴：檢舉投訴_item → 檢舉投訴_content → 檢舉投訴_continue → 檢舉投訴_location
+    #   → 檢舉投訴_caller_info → 檢舉投訴_email → 檢舉投訴_need_reply → 檢舉投訴_reply_method
+    #   → 檢舉投訴_supplement → completed
 
     result: Optional[str] = None
     # result 取值：
@@ -419,7 +417,7 @@ class CaseInfo119:
             "address_error_reason", "address_corrected_note", "address_reference",
             "is_ohca", "caller_name", "caller_contact", "caller_salutation",
             "caller_contact_valid", "caller_contact_reason",
-            "caller_address", "caller_email",
+            "caller_address",
             "triggered_scenarios",
             "sop_element_ids",
         }

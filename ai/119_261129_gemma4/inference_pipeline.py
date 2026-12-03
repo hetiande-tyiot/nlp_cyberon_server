@@ -5,7 +5,7 @@ MacBERT 分层分类推理 Pipeline
   文本 → 主类别模型 → 子类别模型 → 最终结果
 
 特殊处理:
-  - 檢舉投訴: 有子模型就用 TW-119-BERT-sub_檢舉投訴，沒有則 sub_category 為 None
+  - 檢舉投訴: 只有 1 個子類 (爆竹煙火)，直接映射，不載入模型
   - 災害: 若子类模型不存在，sub_category 返回 None
 
 用法示例:
@@ -32,8 +32,10 @@ from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
 # ─── 特殊规则 ─────────────────────────────────────────────────────────────────
 
-# 只有 1 个子类、无需模型的主类别 → 直接映射到唯一子类。目前沒有這種主類。
-FIXED_SUB_CATEGORY: dict[str, str] = {}
+# 只有 1 个子类、无需模型的主类别 → 直接映射到唯一子类
+FIXED_SUB_CATEGORY: dict[str, str] = {
+    "檢舉投訴": "爆竹煙火",
+}
 
 # 子类模型数据不足、默认不训练的主类别 (若有模型文件则仍会使用)
 LOW_DATA_MAIN: set[str] = {"災害"}

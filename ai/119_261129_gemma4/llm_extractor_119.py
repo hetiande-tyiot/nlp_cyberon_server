@@ -57,11 +57,7 @@ from sop_utils_119 import (
     parse_yes_no,
     parse_yes_no_for_question,
 )
-from complaint_flow_119 import (
-    COMPLAINT_FIXED_ANSWERS,
-    complaint_schema_and_rules,
-    normalize_complaint_value,
-)
+from complaint_flow_119 import COMPLAINT_FIXED_ANSWERS, complaint_schema_and_rules
 from disaster_flow_119 import DISASTER_FIXED_ANSWERS, disaster_schema_and_rules
 from emergency_tab_map_119 import (
     BREATHING_OPTIONS,
@@ -1964,9 +1960,7 @@ class LLMExtractor119:
                 disaster_rules + "\n" + smoke_rule,
             ))
         if main_category == "檢舉投訴":
-            complaint_schema, complaint_rules = complaint_schema_and_rules(sub_category)
-            if complaint_schema:
-                schema_groups.append((complaint_schema, complaint_rules))
+            schema_groups.append(complaint_schema_and_rules())
         if call_type == "局內回報":
             schema_groups.append((internal_report_schema, internal_report_rules))
         if sub_fields_only:
@@ -2089,19 +2083,11 @@ class LLMExtractor119:
                     and cleaned not in DISASTER_FIXED_ANSWERS[key]
                 ):
                     cleaned = None
-                if cleaned and key in COMPLAINT_FIXED_ANSWERS:
-                    asked = question or ""
-                    if key == "need_reply" and "回報" not in asked and "回覆" not in asked:
-                        cleaned = None
-                    elif key == "reply_channel" and not any(
-                        word in asked for word in ("電話", "電子郵件", "E-MAIL", "回覆", "回報")
-                    ):
-                        cleaned = None
-                    else:
-                        cleaned = normalize_complaint_value(key, cleaned)
-                        if not cleaned or cleaned not in COMPLAINT_FIXED_ANSWERS[key]:
-                            cleaned = None
-                if cleaned and key == "complaint_extra" and "補充" not in (question or ""):
+                if (
+                    cleaned
+                    and key in COMPLAINT_FIXED_ANSWERS
+                    and cleaned not in COMPLAINT_FIXED_ANSWERS[key]
+                ):
                     cleaned = None
                 # 緊急救援 xlsx 寫「只能填」的欄位（含跟救護共用的意識、性別、溺水狀況、墜落狀況）：
                 # 不是選項裡的說法就不記，避免前置條件比對不到、該問的題沒問（11/06 使用者決定）
